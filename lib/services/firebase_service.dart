@@ -17,13 +17,15 @@ class FirebaseService {
               var data = doc.data();
               List upvoters = data['upvoters'] ?? [];
               data['voted'] = upvoters.contains(currentUserId);
+              data['id'] = doc.id;
               return data;
             }).toList());
   }
 
   Stream<List<Map<String, dynamic>>> get leadersStream {
+    // No orderBy here so every member appears even if some docs lack 'xp';
+    // sorting by xp is done client-side in the ranking UI.
     return _db.collection('users')
-        .orderBy('xp', descending: true)
         .snapshots()
         .map((snapshot) => snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList());
   }
@@ -42,7 +44,7 @@ class FirebaseService {
         .map((snapshot) => snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList());
   }
 
-  Future<void> updateMeetingConfig(String title, String schedule, bool active, {int? timestamp}) async {
+  Future<void> updateMeetingConfig(String title, String schedule, bool active, {int? timestamp, String? meetingId}) async {
     final Map<String, dynamic> data = {
       'title': title,
       'schedule': schedule,
@@ -50,6 +52,9 @@ class FirebaseService {
     };
     if (timestamp != null) {
       data['timestamp'] = timestamp;
+    }
+    if (meetingId != null && meetingId.isNotEmpty) {
+      data['meetingId'] = meetingId;
     }
     await _db.collection('config').doc('meeting').set(data, SetOptions(merge: true));
   }

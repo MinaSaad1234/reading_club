@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firebase_service.dart';
+import '../services/notification_service.dart';
 import 'meetings_screen.dart';
 import 'collection_screen.dart';
 import 'profile_screen.dart';
@@ -35,6 +37,99 @@ class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
   int? _activeChapter;
   int? _milestoneChapter;
+
+  final List<StreamSubscription<dynamic>> _subs = [];
+  bool _questionsInit = false;
+  final Set<String> _seenQuestionIds = {};
+  bool _meetingInit = false;
+  String? _lastMeetingKey;
+  bool _userInit = false;
+  int? _lastBooks;
+
+  @override
+  void initState() {
+    super.initState();
+    _setupNotificationWatchers();
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+
+  void _setupNotificationWatchers() {
+    final userId = FirebaseAuth.instance.currentUser?.uid;
+    if (userId == null) return;
+
+    // New question added by another member.
+    _subs.add(FirebaseService().questionsStream.listen((questions) {
+      if (!mounted) return;
+      final myUid = FirebaseAuth.instance.currentUser?.uid;
+      for (final q in questions) {
+        final id = q['id'];
+        if (id == null || _seenQuestionIds.contains(id)) continue;
+        _seenQuestionIds.add(id);
+        if (_questionsInit && q['uid'] != myUid) {
+          NotificationService().showQuestion(q['author'] ?? 'A member');
+        }
+      }
+      _questionsInit = true;
+    }));
+
+    // Admin schedules a meeting + 30-minute reminder.
+    _subs.add(FirebaseService().meetingConfigStream.listen((cfg) {
+      if (!mounted) return;
+      final title = (cfg['title'] ?? '') as String;
+      final ts = (cfg['timestamp'] ?? 0) as int;
+      if (title.isEmpty) {
+        _lastMeetingKey = null;
+        NotificationService().cancelMeetingReminder();
+        return;
+      }
+      final key = '$title|$ts';
+      if (_meetingInit && key != _lastMeetingKey) {
+        NotificationService().showMeetingScheduled(title, (cfg['schedule'] ?? '') as String);
+      }
+      _lastMeetingKey = key;
+      _meetingInit = true;
+      if (ts > 0) {
+        final time = DateTime.fromMillisecondsSinceEpoch(ts);
+        NotificationService().scheduleMeetingReminder(time, title);
+      }
+    }));
+
+    // Chapter unlocks when the previous one is finished.
+    _subs.add(FirebaseService().userStream(userId).listen((data) {
+      if (!mounted || data == null) return;
+      final books = (data['books'] as num?)?.toInt() ?? 0;
+
+      if (_userInit && _lastBooks != null && books > _lastBooks!) {
+        final unlocked = books + 1;
+        if (unlocked <= headFirstJavaChapters.length) {
+          NotificationService().showChapterUnlocked(unlocked, headFirstJavaChapters[unlocked - 1].title);
+        }
+      }
+      _lastBooks = books;
+      _userInit = true;
+
+      // Drop stale unlock reminders for already-reached chapters.
+      for (var c = 1; c <= books && c <= headFirstJavaChapters.length; c++) {
+        NotificationService().cancelChapterUnlock(c);
+      }
+
+      // Schedule the date-based unlock for the next chapter, if in the future.
+      final next = books + 1;
+      if (next <= headFirstJavaChapters.length) {
+        final open = ChapterSchedule.openDate(next);
+        if (open.isAfter(DateTime.now())) {
+          NotificationService().scheduleChapterUnlock(next, open, headFirstJavaChapters[next - 1].title);
+        }
+      }
+    }));
+  }
   
   void _openChapter(int num) {
     setState(() {
@@ -181,6 +276,7 @@ class RoadmapTab extends StatelessWidget {
             final int chaptersCompleted = (data['books'] as num?)?.toInt() ?? 0;
             final currentChapter = chaptersCompleted + 1;
             final av = (data['name'] ?? 'Reader').split(' ').map((e) => e.isNotEmpty ? e.substring(0,1) : '').take(2).join('').toUpperCase();
+            final attendedMeetings = (data['attendedMeetings'] as List?)?.cast<String>() ?? <String>[];
 
             return Column(
               children: [
@@ -236,7 +332,7 @@ class RoadmapTab extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 itemCount: 18 + 6, // 18 chapters + 6 meetings
                 itemBuilder: (context, index) {
-                  return _buildTimelineItem(context, index, currentChapter, pastMeetings);
+                  return _buildTimelineItem(context, index, currentChapter, pastMeetings, attendedMeetings);
                 },
               ),
             ),
@@ -248,7 +344,7 @@ class RoadmapTab extends StatelessWidget {
 );
   }
 
-  Widget _buildTimelineItem(BuildContext context, int index, int currentChapter, List<Map<String, dynamic>> pastMeetings) {
+  Widget _buildTimelineItem(BuildContext context, int index, int currentChapter, List<Map<String, dynamic>> pastMeetings, List<String> attendedMeetings) {
     // Map index to roadmap item (interleaving chapters and meetings)
     // Chapters: 1, 2, 3, Meeting(3), 4, 5, 6, Meeting(6)...
     
@@ -258,7 +354,7 @@ class RoadmapTab extends StatelessWidget {
     int mod = index % 4; // 0, 1, 2, 3(meeting)
 
     if (mod == 3) {
-      return _buildMeetingNode(context, cycle * 3 + 3, currentChapter, pastMeetings);
+      return _buildMeetingNode(context, cycle * 3 + 3, currentChapter, pastMeetings, attendedMeetings);
     } else {
       int chapterNum = cycle * 3 + mod + 1;
       bool isCompleted = chapterNum < currentChapter;
@@ -268,9 +364,11 @@ class RoadmapTab extends StatelessWidget {
 
 
 
-  Widget _buildMeetingNode(BuildContext context, int afterNum, int currentChapter, List<Map<String, dynamic>> pastMeetings) {
+  Widget _buildMeetingNode(BuildContext context, int afterNum, int currentChapter, List<Map<String, dynamic>> pastMeetings, List<String> attendedMeetings) {
     String meetingTitle = 'Chapters ${afterNum - 2}–$afterNum Deep Dive';
     bool isPast = pastMeetings.any((m) => m['title'] == meetingTitle);
+    bool attended = attendedMeetings.contains('meeting-$afterNum');
+    bool completed = isPast || attended;
 
     return GestureDetector(
       onTap: () {
@@ -284,7 +382,7 @@ class RoadmapTab extends StatelessWidget {
           return;
         }
         // Allow admin to schedule this meeting
-        _showScheduleFromRoadmapDialog(context, meetingTitle);
+        _showScheduleFromRoadmapDialog(context, meetingTitle, 'meeting-$afterNum');
       },
       child: IntrinsicHeight(
         child: Row(
@@ -295,18 +393,18 @@ class RoadmapTab extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Positioned(top: 0, bottom: 0, left: 19, child: Container(width: 2, color: isPast ? kPurple : Colors.transparent)),
+                Positioned(top: 0, bottom: 0, left: 19, child: Container(width: 2, color: completed ? kPurple : Colors.transparent)),
                 Container(
                   width: 40, height: 40,
                   decoration: BoxDecoration(
-                    color: isPast ? kPurple : kCard,
+                    color: completed ? kPurple : kCard,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: isPast ? kPurple : kPurple.withOpacity(0.53), width: 2),
+                    border: Border.all(color: completed ? kPurple : kPurple.withOpacity(0.53), width: 2),
                   ),
                   child: Center(
                     child: Transform.rotate(
                       angle: -math.pi / 4,
-                      child: Icon(Icons.people, color: isPast ? Colors.white : kPurple, size: 18),
+                      child: Icon(Icons.people, color: completed ? Colors.white : kPurple, size: 18),
                     ),
                   ),
                 ).rotated(),
@@ -323,19 +421,19 @@ class RoadmapTab extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text('Club Meeting · Ch 1–$afterNum', style: TextStyle(color: isPast ? kPurple : kPurple.withOpacity(0.73), fontSize: 13, fontWeight: FontWeight.bold)),
-                      if (isPast) ...[
+                      Text('Club Meeting · Ch 1–$afterNum', style: TextStyle(color: completed ? kPurple : kPurple.withOpacity(0.73), fontSize: 13, fontWeight: FontWeight.bold)),
+                      if (completed) ...[
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                           decoration: BoxDecoration(color: kPurple.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-                          child: const Text('Attended', style: TextStyle(color: kPurple, fontSize: 10, fontWeight: FontWeight.bold)),
+                          child: Text('Attended', style: TextStyle(color: kPurple, fontSize: 10, fontWeight: FontWeight.bold)),
                         ),
                       ],
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text('Discuss & Q&A · ${isPast ? 'Completed' : 'Upcoming'}', style: const TextStyle(color: kMuted, fontSize: 11)),
+                  Text('Discuss & Q&A · ${completed ? 'Completed' : 'Upcoming'}', style: const TextStyle(color: kMuted, fontSize: 11)),
                 ],
               ),
             ),
@@ -475,7 +573,7 @@ class RoadmapTab extends StatelessWidget {
     );
   }
 
-  Future<void> _showScheduleFromRoadmapDialog(BuildContext context, String expectedTitle) async {
+  Future<void> _showScheduleFromRoadmapDialog(BuildContext context, String expectedTitle, String meetingId) async {
     String selectedSchedule = '';
     int? selectedTimestamp;
 
@@ -559,7 +657,7 @@ class RoadmapTab extends StatelessWidget {
                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a date and time.')));
                             return;
                           }
-                          FirebaseService().updateMeetingConfig(expectedTitle, selectedSchedule, false, timestamp: selectedTimestamp);
+                          FirebaseService().updateMeetingConfig(expectedTitle, selectedSchedule, false, timestamp: selectedTimestamp, meetingId: meetingId);
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Meeting scheduled!')));
                         },

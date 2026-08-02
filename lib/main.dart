@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
@@ -11,14 +12,30 @@ import 'screens/milestone_screen.dart';
 import 'screens/meetings_screen.dart';
 import 'firebase_options.dart';
 import 'services/firebase_service.dart';
+import 'services/notification_service.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
   await FirebaseService().seedDatabase();
-  
+  await NotificationService().init();
+
+  NotificationService().onNotificationTap = (payload) {
+    final nav = appNavigatorKey.currentState;
+    if (nav == null) return;
+    if (payload == 'meetings') {
+      nav.push(MaterialPageRoute(builder: (_) => const MeetingsScreen()));
+    } else if (payload != null && payload.startsWith('chapter:')) {
+      final num = int.tryParse(payload.substring('chapter:'.length)) ?? 1;
+      nav.push(MaterialPageRoute(builder: (_) => ChapterScreen(chapterNum: num)));
+    }
+  };
+
   final prefs = await SharedPreferences.getInstance();
   final bool hasSeenOnboarding = prefs.getBool('seen_onboarding') ?? false;
   final bool isLoggedIn = FirebaseAuth.instance.currentUser != null;
@@ -40,6 +57,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Reading Club',
       debugShowCheckedModeBanner: false,
+      navigatorKey: appNavigatorKey,
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF0A1A14),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firebase_service.dart';
 import 'main_screen.dart'; // for colors
@@ -475,6 +476,9 @@ class _RankingTabState extends State<RankingTab> {
     }
     
     final List<Color> rc = [const Color(0xFFE8B84B), const Color(0xFFB2C8DC), const Color(0xFFC8966A)];
+    final int maxXp = leaders.fold<int>(1, (m, u) => math.max(m, (u['xp'] ?? 0) as int));
+    const months = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final now = DateTime.now();
 
     return Column(
       children: [
@@ -506,7 +510,7 @@ class _RankingTabState extends State<RankingTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(color: kTeal.withOpacity(0.18), borderRadius: BorderRadius.circular(12), border: Border.all(color: kTeal.withOpacity(0.3))),
-                      child: const Text('Aug 2026', style: TextStyle(color: kTeal, fontSize: 10, fontWeight: FontWeight.bold)),
+                      child: Text('${months[now.month]} ${now.year}', style: const TextStyle(color: kTeal, fontSize: 10, fontWeight: FontWeight.bold)),
                     ),
                   ],
                 ),
@@ -543,7 +547,7 @@ class _RankingTabState extends State<RankingTab> {
             child: Column(
               children: safeLeaders.sublist(3).map((u) {
               bool isMe = u['me'] == true;
-              double pct = u['xp'] / 1500;
+              double pct = maxXp > 0 ? ((u['xp'] ?? 0) as int) / maxXp : 0.0;
               return Container(
                 decoration: BoxDecoration(border: Border(bottom: BorderSide(color: u['rank'] == 7 ? Colors.transparent : kBorder))),
                 child: Stack(

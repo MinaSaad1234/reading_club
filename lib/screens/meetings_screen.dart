@@ -23,6 +23,7 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
   
   String _schedule = '';
   String _meetingTitle = '';
+  String _meetingId = '';
   int _meetingTimestamp = 0;
   
   final _questionController = TextEditingController();
@@ -43,6 +44,7 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
         setState(() {
           _schedule = data['schedule'] ?? '';
           _meetingTitle = data['title'] ?? '';
+          _meetingId = data['meetingId'] ?? '';
           _meetingTimestamp = data['timestamp'] ?? 0;
         });
       }
@@ -221,8 +223,30 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
                   subtitle: const Text('Wipes all progress, meetings & questions', style: TextStyle(color: kMuted)),
                   onTap: () {
                     Navigator.pop(ctx);
-                    FirebaseService().clearMilestonesForTesting();
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Full reset complete!')));
+                    showDialog<void>(
+                      context: context,
+                      builder: (dialogCtx) => AlertDialog(
+                        title: const Text('Delete all milestones?', style: TextStyle(fontWeight: FontWeight.bold)),
+                        content: const Text('This wipes all progress, meetings & questions. This cannot be undone.'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogCtx),
+                            child: const Text('Cancel'),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(foregroundColor: Colors.red),
+                            onPressed: () async {
+                              Navigator.pop(dialogCtx);
+                              await FirebaseService().clearMilestonesForTesting();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Full reset complete!')));
+                              }
+                            },
+                            child: const Text('Delete All'),
+                          ),
+                        ],
+                      ),
+                    );
                   },
                 ),
                 const SizedBox(height: 16),
@@ -431,7 +455,8 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
                       onTap: (!isMeetingTime) ? null : () async {
                         final userId = FirebaseAuth.instance.currentUser?.uid;
                         if (userId != null && !_attended && !isTooLate) {
-                          bool success = await FirebaseService().attendMeeting(userId, _schedule, true);
+                          final meetingId = _meetingId.isNotEmpty ? _meetingId : _schedule;
+                          bool success = await FirebaseService().attendMeeting(userId, meetingId, true);
                           setState(() => _attended = true);
                           if (context.mounted) {
                             if (success) {
