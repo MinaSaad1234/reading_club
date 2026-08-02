@@ -44,31 +44,59 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _submit() async {
+    final email = _emailController.text.trim();
+    final pass = _passwordController.text.trim();
+    final name = _nameController.text.trim();
+
+    if (email.isEmpty || pass.isEmpty || (!isLogin && name.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Please fill out all fields.'),
+        backgroundColor: Colors.red,
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+
     setState(() => isLoading = true);
     try {
       if (isLogin) {
         UserCredential cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: _emailController.text.trim(),
-          password: _passwordController.text.trim(),
+          email: email,
+          password: pass,
         );
         if (cred.user != null) {
-          await FirebaseService().createUserDocument(cred.user!.uid, cred.user!.displayName ?? '');
+          FirebaseService().createUserDocument(cred.user!.uid, cred.user!.displayName ?? '');
         }
       } else {
         UserCredential cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-          email: _emailController.text.trim(),
-          password: _passwordController.text.trim(),
+          email: email,
+          password: pass,
         );
-        final name = _nameController.text.trim();
-        await cred.user?.updateDisplayName(name);
-        await FirebaseService().createUserDocument(cred.user!.uid, name);
+        cred.user?.updateDisplayName(name); // non-blocking
+        FirebaseService().createUserDocument(cred.user!.uid, name); // non-blocking
       }
       if (mounted) Navigator.pushReplacementNamed(context, '/main');
+    } on FirebaseAuthException catch (e) {
+      if (mounted) {
+        String msg = e.message ?? 'Authentication failed.';
+        if (e.code == 'user-not-found') msg = 'No user found for that email.';
+        else if (e.code == 'wrong-password') msg = 'Wrong password provided.';
+        else if (e.code == 'email-already-in-use') msg = 'An account already exists for that email.';
+        else if (e.code == 'invalid-email') msg = 'Please enter a valid email address.';
+        else if (e.code == 'weak-password') msg = 'Your password is too weak.';
+        
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(msg),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(e.toString()),
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('An unexpected error occurred. Please try again.'),
           backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
         ));
       }
     } finally {
@@ -76,9 +104,44 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     }
   }
 
+  Future<void> _resetPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Please enter your email address first.'),
+        backgroundColor: Colors.red,
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+    
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Password reset email sent! Check your inbox.'),
+          backgroundColor: Color(0xFF1A6B58),
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    } on FirebaseAuthException catch (e) {
+      if (mounted) {
+        String msg = e.message ?? 'Error sending reset email.';
+        if (e.code == 'user-not-found') msg = 'No user found for that email.';
+        
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(msg),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    }
+  }
+
   Future<void> _signInWithGoogle() async {
     setState(() => isLoading = true);
     try {
+      await GoogleSignIn().signOut(); // Force account picker every time
       final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
       if (googleUser != null) {
         final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
@@ -88,7 +151,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         );
         UserCredential cred = await FirebaseAuth.instance.signInWithCredential(credential);
         if (cred.user != null) {
-          await FirebaseService().createUserDocument(cred.user!.uid, cred.user!.displayName ?? '');
+          FirebaseService().createUserDocument(cred.user!.uid, cred.user!.displayName ?? '');
         }
         if (mounted) Navigator.pushReplacementNamed(context, '/main');
       }
@@ -234,7 +297,10 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                     alignment: Alignment.centerRight,
                     child: Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: Text('Forgot password?', style: TextStyle(color: const Color(0xFF1A6B58), fontSize: 11, fontWeight: FontWeight.w500)),
+                      child: GestureDetector(
+                        onTap: _resetPassword,
+                        child: const Text('Forgot password?', style: TextStyle(color: Color(0xFF1A6B58), fontSize: 11, fontWeight: FontWeight.w500)),
+                      ),
                     ),
                   ),
 

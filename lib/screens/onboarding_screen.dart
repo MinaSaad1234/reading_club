@@ -405,7 +405,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> with TickerProvider
                       const SizedBox(height: 20),
                       // Secondary Button
                       TextButton(
-                        onPressed: () => Navigator.pushReplacementNamed(context, '/auth'),
+                        onPressed: () async {
+                          final prefs = await SharedPreferences.getInstance();
+                          await prefs.setBool('seen_onboarding', true);
+                          if (context.mounted) Navigator.pushReplacementNamed(context, '/auth');
+                        },
                         child: const Text(
                           'I already have an account',
                           style: TextStyle(

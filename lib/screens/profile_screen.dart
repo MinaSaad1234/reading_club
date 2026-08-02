@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firebase_service.dart';
 import 'main_screen.dart'; // for colors
+import '../data/chapters_data.dart';
+import 'settings_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final VoidCallback? onViewCards;
+  const ProfileScreen({super.key, this.onViewCards});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -31,7 +34,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       const Text('Profile & Ranking', style: TextStyle(color: kCharcoal, fontSize: 18, fontWeight: FontWeight.bold)),
                       GestureDetector(
-                        onTap: () {},
+                        onTap: () {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+                        },
                         child: Container(
                           width: 32, height: 32,
                           decoration: BoxDecoration(color: kCream, borderRadius: BorderRadius.circular(8)),
@@ -157,8 +162,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Row(
                 children: [
                   _buildStatBox('Chapters', '$chapters', kTeal, false),
+                  _buildStatBox('XP', '${data['xp'] ?? 0}', kPurple, true),
                   _buildStatBox('Cards', '$cards', kAmber, true),
-                  _buildStatBox('Rank', '#$rank', kPurple, true),
+                  _buildStatBox('Rank', '#$rank', kTeal, true),
                 ],
               ),
             ),
@@ -219,10 +225,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             width: 80, height: 6,
                             decoration: BoxDecoration(color: const Color(0xFF2A2A2A), borderRadius: BorderRadius.circular(3)),
                             alignment: Alignment.centerLeft,
-                            child: Container(width: 80 * (3 / 18), height: 6, decoration: BoxDecoration(color: kTeal, borderRadius: BorderRadius.circular(3))),
+                            child: Container(width: (80 * (chapters / 18)).toDouble(), height: 6, decoration: BoxDecoration(color: kTeal, borderRadius: BorderRadius.circular(3))),
                           ),
                           const SizedBox(width: 6),
-                          const Text('3 / 18', style: TextStyle(color: kMuted, fontSize: 9, fontWeight: FontWeight.bold)),
+                          Text('$chapters / 18', style: const TextStyle(color: kMuted, fontSize: 9, fontWeight: FontWeight.bold)),
                         ],
                       )
                     ],
@@ -249,7 +255,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Text('Reading Club · All 18 Chapters', style: TextStyle(color: kAmber.withOpacity(0.8), fontSize: 10)),
                       const SizedBox(height: 4),
                       Text(name, style: const TextStyle(color: Color(0xCCF2EDE5), fontSize: 11, fontWeight: FontWeight.w600)),
-                      const Text('يلا نقرا تكنيكال · 2025', style: TextStyle(color: kMuted, fontSize: 9)),
+                      const Text('يلا نقرا تكنيكال · 2026', style: TextStyle(color: kMuted, fontSize: 9)),
                     ],
                   ),
                 ),
@@ -267,9 +273,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: const [
-                  Text('Head First Java', style: TextStyle(color: kCharcoal, fontSize: 14, fontWeight: FontWeight.w600)),
-                  Text('3 / 18 ch', style: TextStyle(color: kTeal, fontSize: 12, fontWeight: FontWeight.w600)),
+                children: [
+                  const Text('Head First Java', style: TextStyle(color: kCharcoal, fontSize: 14, fontWeight: FontWeight.w600)),
+                  Text('$chapters / 18 ch', style: const TextStyle(color: kTeal, fontSize: 12, fontWeight: FontWeight.w600)),
                 ],
               ),
               const SizedBox(height: 8),
@@ -277,15 +283,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 height: 8,
                 decoration: BoxDecoration(color: kBorder, borderRadius: BorderRadius.circular(4)),
                 alignment: Alignment.centerLeft,
-                // Using 3/18 width fraction instead of MediaQuery here to avoid constraints issue
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    return Container(width: constraints.maxWidth * (3 / 18), height: 8, decoration: BoxDecoration(color: kTeal, borderRadius: BorderRadius.circular(4)));
+                    return Container(width: (constraints.maxWidth * (chapters / 18)).toDouble(), height: 8, decoration: BoxDecoration(color: kTeal, borderRadius: BorderRadius.circular(4)));
                   }
                 ),
               ),
               const SizedBox(height: 6),
-              const Text('Currently on Ch 4 · How Objects Behave', style: TextStyle(color: kMuted, fontSize: 12)),
+              Text(
+                chapters >= 18 ? 'Completed all chapters!' : 'Currently on Ch ${chapters + 1} · ${headFirstJavaChapters[chapters < 18 ? chapters : 17].title}', 
+                style: const TextStyle(color: kMuted, fontSize: 12)
+              ),
             ],
           ),
         ),
@@ -294,9 +302,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         // Recent Cards Preview
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: const [
-            Text('RECENT CARDS', style: TextStyle(color: kMuted, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-            Text('View all', style: TextStyle(color: kTeal, fontSize: 12, fontWeight: FontWeight.w500)),
+          children: [
+            const Text('RECENT CARDS', style: TextStyle(color: kMuted, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+            GestureDetector(
+              onTap: widget.onViewCards,
+              child: const Text('View all', style: TextStyle(color: kTeal, fontSize: 12, fontWeight: FontWeight.w500)),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -495,7 +506,7 @@ class _RankingTabState extends State<RankingTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(color: kTeal.withOpacity(0.18), borderRadius: BorderRadius.circular(12), border: Border.all(color: kTeal.withOpacity(0.3))),
-                      child: const Text('Aug 2025', style: TextStyle(color: kTeal, fontSize: 10, fontWeight: FontWeight.bold)),
+                      child: const Text('Aug 2026', style: TextStyle(color: kTeal, fontSize: 10, fontWeight: FontWeight.bold)),
                     ),
                   ],
                 ),

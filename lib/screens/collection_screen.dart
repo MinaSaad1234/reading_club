@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../services/firebase_service.dart';
 import 'main_screen.dart' show kTeal, kTealLight, kAmber, kPurple;
+import '../data/cards_data.dart' hide kTeal, kTealLight, kAmber, kPurple;
 
 class CollectionScreen extends StatefulWidget {
   const CollectionScreen({super.key});
@@ -13,52 +16,32 @@ class _CollectionScreenState extends State<CollectionScreen> {
   int _selectedTabIndex = 0; // 0 for Cards, 1 for Badges
   int? _selectedIndex;
 
-  static const List<Map<String, dynamic>> milestoneCards = [
-    {
-      'label': 'Java Apprentice', 'range': 'Ch 1–3', 'icon': '☕', 'earned': true, 'num': '001',
-      'rarity': 'Common', 'rarityColor': kTeal,
-      'bg': [Color(0xFF0B3D2E), Color(0xFF082C20)], 'accent': kTeal, 'accentGlow': kTealLight,
-      'pattern': 'circuit', 'xp': 450, 'power': 3,
-    },
-    {
-      'label': 'OOP Explorer', 'range': 'Ch 4–6', 'icon': '🔭', 'earned': true, 'num': '002',
-      'rarity': 'Uncommon', 'rarityColor': Color(0xFF5B8FD4),
-      'bg': [Color(0xFF1A2840), Color(0xFF0F1C30)], 'accent': Color(0xFF5B8FD4), 'accentGlow': Color(0xFF4A7EC4),
-      'pattern': 'dots', 'xp': 520, 'power': 3,
-    },
-    {
-      'label': 'Polymorphist', 'range': 'Ch 7–9', 'icon': '🧬', 'earned': true, 'num': '003',
-      'rarity': 'Rare', 'rarityColor': kPurple,
-      'bg': [Color(0xFF251A3A), Color(0xFF180F28)], 'accent': kPurple, 'accentGlow': Color(0xFF8B7CC8),
-      'pattern': 'hex', 'xp': 610, 'power': 4,
-    },
-    {
-      'label': 'Stream Rider', 'range': 'Ch 10–12', 'icon': '🌊', 'earned': true, 'num': '004',
-      'rarity': 'Rare', 'rarityColor': Color(0xFF3A9BB5),
-      'bg': [Color(0xFF0F2D38), Color(0xFF081C24)], 'accent': Color(0xFF3A9BB5), 'accentGlow': Color(0xFF2A8BA5),
-      'pattern': 'wave', 'xp': 680, 'power': 4,
-    },
-    {
-      'label': 'Exception Tamer', 'range': 'Ch 13–15', 'icon': '🛡️', 'earned': false, 'num': '005',
-      'rarity': 'Epic', 'rarityColor': Color(0xFFC0673A),
-      'bg': [Color(0xFF3A1A0A), Color(0xFF280F04)], 'accent': Color(0xFFC0673A), 'accentGlow': Color(0xFFE07840),
-      'pattern': 'circuit', 'xp': 750, 'power': 4,
-    },
-    {
-      'label': 'Java Master', 'range': 'Ch 16–18', 'icon': '🏆', 'earned': false, 'num': '006',
-      'rarity': 'Legendary', 'rarityColor': kAmber,
-      'bg': [Color(0xFF2A1F00), Color(0xFF1A1200)], 'accent': kAmber, 'accentGlow': Color(0xFFF5D060),
-      'pattern': 'starburst', 'xp': 999, 'power': 5,
-    },
-  ];
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0D0F0E), // CREAM is not dark mode, Collection uses very dark background
-      body: SafeArea(
-        child: Column(
-          children: [
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const Scaffold(backgroundColor: Color(0xFF0D0F0E), body: Center(child: Text("Not signed in")));
+
+    return StreamBuilder<Map<String, dynamic>?>(
+      stream: FirebaseService().userStream(user.uid),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const Scaffold(backgroundColor: Color(0xFF0D0F0E), body: Center(child: CircularProgressIndicator()));
+        
+        final int userCards = snapshot.data!['cards'] ?? 0;
+        final List<Map<String, dynamic>> dynamicCards = milestoneCards.asMap().entries.map((entry) {
+          int index = entry.key;
+          Map<String, dynamic> c = Map.from(entry.value);
+          c['earned'] = index < userCards;
+          return c;
+        }).toList();
+
+        final earnedCardsList = dynamicCards.where((c) => c['earned'] == true).toList();
+        final earnedCount = earnedCardsList.length;
+
+        return Scaffold(
+          backgroundColor: const Color(0xFF0D0F0E),
+          body: SafeArea(
+            child: Column(
+              children: [
             // Header
             Container(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
@@ -77,7 +60,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                         children: [
                           const Text('Card Collection', style: TextStyle(color: Color(0xFFFEFAF3), fontSize: 16, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 2),
-                          Text('${milestoneCards.where((c) => c['earned'] == true).length} of 6 cards earned', style: const TextStyle(color: Color(0xFF666666), fontSize: 12)),
+                          Text('$earnedCount of 6 cards earned', style: const TextStyle(color: Color(0xFF666666), fontSize: 12)),
                         ],
                       ),
                       Container(
@@ -87,7 +70,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: kAmber.withOpacity(0.27)),
                         ),
-                        child: Text('${milestoneCards.where((c) => c['earned'] == true).length} / 6 ★', style: const TextStyle(color: kAmber, fontSize: 11, fontWeight: FontWeight.bold)),
+                        child: Text('$earnedCount / 6 ★', style: const TextStyle(color: kAmber, fontSize: 11, fontWeight: FontWeight.bold)),
                       )
                     ],
                   ),
@@ -103,7 +86,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     ),
                     alignment: Alignment.centerLeft,
                     child: FractionallySizedBox(
-                      widthFactor: milestoneCards.where((c) => c['earned'] == true).length / 6,
+                      widthFactor: earnedCount / 6,
                       child: Container(
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(2),
@@ -117,7 +100,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
             ),
             
             // Detail view
-            if (_selectedIndex != null)
+            if (_selectedIndex != null && _selectedIndex! < earnedCount)
               Container(
                 padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
                 decoration: const BoxDecoration(
@@ -129,16 +112,16 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     SizedBox(
                       width: 180,
                       height: 252,
-                      child: TradingCardWidget(card: milestoneCards.where((c) => c['earned'] == true).toList()[_selectedIndex!], isDetail: true),
+                      child: TradingCardWidget(card: earnedCardsList[_selectedIndex!], isDetail: true),
                     ),
                     const SizedBox(height: 16),
                     Column(
                       children: [
-                        Text('${milestoneCards.where((c) => c['earned'] == true).toList()[_selectedIndex!]['rarity'].toString().toUpperCase()} CARD', style: TextStyle(color: milestoneCards.where((c) => c['earned'] == true).toList()[_selectedIndex!]['rarityColor'], fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 2.0)),
+                        Text('${earnedCardsList[_selectedIndex!]['rarity'].toString().toUpperCase()} CARD', style: TextStyle(color: earnedCardsList[_selectedIndex!]['rarityColor'], fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 2.0)),
                         const SizedBox(height: 2),
-                        Text(milestoneCards.where((c) => c['earned'] == true).toList()[_selectedIndex!]['label'], style: const TextStyle(color: Color(0xFFFEFAF3), fontSize: 13, fontWeight: FontWeight.bold)),
+                        Text(earnedCardsList[_selectedIndex!]['label'], style: const TextStyle(color: Color(0xFFFEFAF3), fontSize: 13, fontWeight: FontWeight.bold)),
                         const SizedBox(height: 2),
-                        Text('Earned by completing ${milestoneCards.where((c) => c['earned'] == true).toList()[_selectedIndex!]['range']}', style: const TextStyle(color: Color(0xFF666666), fontSize: 11)),
+                        Text('Earned by completing ${earnedCardsList[_selectedIndex!]['range']}', style: const TextStyle(color: Color(0xFF666666), fontSize: 11)),
                       ],
                     ),
                   ],
@@ -159,9 +142,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 12,
                     ),
-                    itemCount: milestoneCards.where((c) => c['earned'] == true).length,
+                    itemCount: earnedCount,
                     itemBuilder: (context, index) {
-                      final earnedCards = milestoneCards.where((c) => c['earned'] == true).toList();
                       return GestureDetector(
                         onTap: () => setState(() {
                           if (_selectedIndex == index) {
@@ -170,7 +152,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                             _selectedIndex = index;
                           }
                         }),
-                        child: TradingCardWidget(card: earnedCards[index]),
+                        child: TradingCardWidget(card: earnedCardsList[index]),
                       );
                     },
                   ),
@@ -184,14 +166,14 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     ),
                     child: Row(
                       children: [
-                        const Text('🔭', style: TextStyle(fontSize: 20)),
+                        const Text('🎁', style: TextStyle(fontSize: 20)),
                         const SizedBox(width: 12),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Next: OOP Explorer', style: TextStyle(color: kTeal, fontSize: 12, fontWeight: FontWeight.bold)),
+                            const Text('Next Milestone', style: TextStyle(color: kTeal, fontSize: 12, fontWeight: FontWeight.bold)),
                             const SizedBox(height: 2),
-                            Text('Complete chapters 4–6 to unlock', style: TextStyle(color: kTeal.withOpacity(0.6), fontSize: 11)),
+                            Text('Keep reading to unlock a mystery card!', style: TextStyle(color: kTeal.withOpacity(0.6), fontSize: 11)),
                           ],
                         ),
                       ],
@@ -203,6 +185,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
           ],
         ),
       ),
+    );
+      },
     );
   }
 }
@@ -335,98 +319,130 @@ class _TradingCardWidgetState extends State<TradingCardWidget> with SingleTicker
   }
 
   Widget _buildFrontFace(Map<String, dynamic> card, bool earned, Color accent, Color accentGlow, List<Color> bg) {
+    double scale = widget.isDetail ? 1.4 : 1.0;
+    
     return Stack(
       children: [
-        // Abstract Background
-              Positioned.fill(
-                child: Opacity(
-                  opacity: earned ? 0.22 : 0.1,
-                  child: CustomPaint(painter: CardArtPainter(color: accent, pattern: card['pattern'])),
-                ),
-              ),
-              // Content
-              Column(
+        // Art area (Background)
+        Positioned.fill(
+          child: Opacity(
+            opacity: earned ? 0.22 : 0.1,
+            child: CustomPaint(painter: CardArtPainter(color: accent, pattern: card['pattern'])),
+          ),
+        ),
+        
+        // Content
+        Column(
+          children: [
+            // Top Header
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: 8 * scale, vertical: 6 * scale),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: earned ? accent.withOpacity(0.27) : const Color(0x44333333)))),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  // Top Header
-                  Container(
-                    padding: widget.isDetail ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10) : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(border: Border(bottom: BorderSide(color: accent.withOpacity(0.2)))),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(card['label'].toString().toUpperCase(), style: TextStyle(color: accent, fontSize: widget.isDetail ? 9 : 6, fontWeight: FontWeight.w900, letterSpacing: 1.0)),
-                        Row(
-                          children: [
-                            _dot(accent, 0.5, widget.isDetail), const SizedBox(width: 2),
-                            _dot(accentGlow, 1.0, widget.isDetail), const SizedBox(width: 2),
-                            _dot(accent, 0.5, widget.isDetail),
-                          ],
-                        )
-                      ],
-                    ),
-                  ),
-                  
-                  // Icon
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: widget.isDetail ? 56 : 40, height: widget.isDetail ? 56 : 40,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: RadialGradient(colors: [accent.withOpacity(0.8), bg.last]),
-                            border: Border.all(color: accent, width: 1.5),
-                            boxShadow: [BoxShadow(color: accent.withOpacity(0.5), blurRadius: 16)],
-                          ),
-                          child: Center(child: Text(card['icon'], style: TextStyle(fontSize: widget.isDetail ? 28 : 20))),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(card['range'].toString().toUpperCase(), style: TextStyle(color: accent, fontSize: widget.isDetail ? 10 : 7, fontWeight: FontWeight.w900, letterSpacing: 1.0)),
-                      ],
-                    ),
-                  ),
-
-                  // Bottom Label
-                  Container(
-                    decoration: BoxDecoration(
-                      border: Border(top: BorderSide(color: accent.withOpacity(0.2))),
-                      gradient: LinearGradient(colors: [accent.withOpacity(0.15), Colors.transparent], begin: Alignment.bottomCenter, end: Alignment.topCenter),
-                    ),
-                    padding: widget.isDetail ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8) : const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(card['label'], style: TextStyle(color: const Color(0xFFFEFAF3), fontSize: widget.isDetail ? 13 : 9, fontWeight: FontWeight.w900)),
-                        const SizedBox(height: 2),
-                        Text('Beginner · ${card['rarity']} · #${card['num']}', style: TextStyle(color: const Color(0x99E6F5F1), fontSize: widget.isDetail ? 9 : 6)),
-                      ],
-                    ),
-                  ),
-
-              // Stats
-              Container(
-                padding: widget.isDetail ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8) : const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: const BoxDecoration(
-                  color: Color(0xFF041810),
-                  borderRadius: BorderRadius.only(bottomLeft: Radius.circular(14), bottomRight: Radius.circular(14)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _stat('PWR', '★' * (card['power'] as int), widget.isDetail, accent, accentGlow),
-                    _stat('XP', '${card['xp']}', widget.isDetail, accent, accentGlow),
-                    _stat('RANK', 'C', widget.isDetail, accent, accentGlow),
-                  ],
-                ),
+                  Text('HFJ', style: TextStyle(color: earned ? accent : const Color(0xFF555555), fontSize: 7 * scale, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+                  Text('#${card['num']}', style: TextStyle(color: earned ? accent.withOpacity(0.73) : const Color(0xFF444444), fontSize: 7 * scale, fontWeight: FontWeight.bold)),
+                ],
               ),
-            ],
-          )
-        ],
+            ),
+            
+            // Icon
+            Expanded(
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Corner runes
+                  Positioned(top: 4 * scale, left: 6 * scale, child: Text('◈', style: TextStyle(color: earned ? accent.withOpacity(0.47) : const Color(0xFF333333), fontSize: 8 * scale))),
+                  Positioned(top: 4 * scale, right: 6 * scale, child: Text('◈', style: TextStyle(color: earned ? accent.withOpacity(0.47) : const Color(0xFF333333), fontSize: 8 * scale))),
+                  Positioned(bottom: 4 * scale, left: 6 * scale, child: Text('◇', style: TextStyle(color: earned ? accent.withOpacity(0.33) : const Color(0xFF2A2A2A), fontSize: 8 * scale))),
+                  Positioned(bottom: 4 * scale, right: 6 * scale, child: Text('◇', style: TextStyle(color: earned ? accent.withOpacity(0.33) : const Color(0xFF2A2A2A), fontSize: 8 * scale))),
+
+                  Container(
+                    width: 38 * scale, height: 38 * scale,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(colors: [earned ? accentGlow.withOpacity(0.27) : const Color(0xFF222222), earned ? bg.last : const Color(0xFF222222)]),
+                      border: Border.all(color: earned ? accent : const Color(0xFF333333), width: 1.5),
+                      boxShadow: earned ? [BoxShadow(color: accentGlow.withOpacity(0.4), blurRadius: 12)] : null,
+                    ),
+                    child: Center(
+                      child: earned 
+                          ? Text(card['icon'], style: TextStyle(fontSize: 20 * scale))
+                          : Icon(Icons.lock_outline, size: 14 * scale, color: const Color(0xFF444444)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Name plate
+            Container(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: earned ? accent.withOpacity(0.2) : const Color(0x33333333))),
+                color: earned ? bg.last.withOpacity(0.8) : const Color(0xFF111111),
+              ),
+              padding: EdgeInsets.symmetric(horizontal: 8 * scale, vertical: 4 * scale),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          card['label'], 
+                          style: TextStyle(color: earned ? const Color(0xFFFEFAF3) : const Color(0xFF444444), fontSize: 9 * scale, fontWeight: FontWeight.w900, height: 1.1),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Container(
+                        padding: EdgeInsets.symmetric(horizontal: 4 * scale, vertical: 2 * scale),
+                        decoration: BoxDecoration(
+                          color: earned ? (card['rarityColor'] as Color).withOpacity(0.2) : const Color(0xFF222222),
+                          borderRadius: BorderRadius.circular(2 * scale),
+                        ),
+                        child: Text(
+                          card['rarity'],
+                          style: TextStyle(color: earned ? card['rarityColor'] : const Color(0xFF444444), fontSize: 7 * scale, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(card['range'], style: TextStyle(color: earned ? accent.withOpacity(0.6) : const Color(0xFF333333), fontSize: 7 * scale)),
+                ],
+              ),
+            ),
+
+            // Stats
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: 8 * scale, vertical: 4 * scale),
+              decoration: BoxDecoration(
+                color: earned ? Colors.black.withOpacity(0.4) : const Color(0xFF0A0A0A),
+                borderRadius: const BorderRadius.only(bottomLeft: Radius.circular(12), bottomRight: Radius.circular(12)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: List.generate(5, (index) => Text('★', style: TextStyle(color: index < card['power'] ? accent : accent.withOpacity(0.2), fontSize: 7 * scale))),
+                  ),
+                  Text(earned ? '${card['xp']} XP' : '?? XP', style: TextStyle(color: earned ? accent : const Color(0xFF333333), fontSize: 7 * scale, fontWeight: FontWeight.w900)),
+                ],
+              ),
+            ),
+          ],
+        )
+      ],
     );
   }
 
   Widget _buildBackFace(Map<String, dynamic> card, Color accent, Color accentGlow) {
+    double scale = widget.isDetail ? 1.4 : 1.0;
+    bool earned = card['earned'] ?? false;
+    
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -438,34 +454,47 @@ class _TradingCardWidgetState extends State<TradingCardWidget> with SingleTicker
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // Background subtle lines
-          Opacity(
-            opacity: 0.15,
-            child: CustomPaint(painter: CardArtPainter(color: accent, pattern: 'hex'), size: Size.infinite),
-          ),
-          // Center Emblem
-          Container(
-            width: widget.isDetail ? 80 : 52,
-            height: widget.isDetail ? 80 : 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: accent.withOpacity(0.4), width: 1.5),
-              gradient: RadialGradient(colors: [accentGlow.withOpacity(0.2), Colors.transparent]),
+          // Background pattern
+          Positioned.fill(
+            child: Opacity(
+              opacity: 0.18,
+              child: CustomPaint(painter: CardArtPainter(color: earned ? accent : const Color(0xFF333333), pattern: 'hex')),
             ),
-            child: Center(
-              child: Text(
-                card['earned'] == true ? card['icon'] : '?',
-                style: TextStyle(fontSize: widget.isDetail ? 40 : 22),
+          ),
+          
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              // Center Emblem
+              Container(
+                width: 52 * scale,
+                height: 52 * scale,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: earned ? accent.withOpacity(0.4) : const Color(0x662A2A2A), width: 1.5),
+                  gradient: earned ? RadialGradient(colors: [accentGlow.withOpacity(0.2), Colors.transparent]) : null,
+                  color: earned ? null : const Color(0xFF111111),
+                ),
+                child: Center(
+                  child: Text(
+                    earned ? card['icon'] : '?',
+                    style: TextStyle(fontSize: 22 * scale, shadows: earned ? [Shadow(color: accentGlow, blurRadius: 8)] : null),
+                  ),
+                ),
               ),
-            ),
+              SizedBox(height: 8 * scale),
+              Text(
+                'HEAD FIRST JAVA',
+                style: TextStyle(color: earned ? accent.withOpacity(0.6) : const Color(0xFF333333), fontSize: 8 * scale, fontWeight: FontWeight.w900, letterSpacing: 2.0),
+              ),
+            ],
           ),
-          Positioned(
-            bottom: widget.isDetail ? 30 : 20,
-            child: Text(
-              'READING CLUB',
-              style: TextStyle(color: accent.withOpacity(0.6), fontSize: widget.isDetail ? 12 : 8, fontWeight: FontWeight.bold, letterSpacing: 2.0),
-            ),
-          )
+          
+          // Corner pips
+          Positioned(top: 8 * scale, left: 8 * scale, child: Text('◆', style: TextStyle(color: earned ? accent.withOpacity(0.4) : const Color(0xFF222222), fontSize: 9 * scale))),
+          Positioned(top: 8 * scale, right: 8 * scale, child: Text('◆', style: TextStyle(color: earned ? accent.withOpacity(0.4) : const Color(0xFF222222), fontSize: 9 * scale))),
+          Positioned(bottom: 8 * scale, left: 8 * scale, child: Text('◆', style: TextStyle(color: earned ? accent.withOpacity(0.4) : const Color(0xFF222222), fontSize: 9 * scale))),
+          Positioned(bottom: 8 * scale, right: 8 * scale, child: Text('◆', style: TextStyle(color: earned ? accent.withOpacity(0.4) : const Color(0xFF222222), fontSize: 9 * scale))),
         ],
       ),
     );

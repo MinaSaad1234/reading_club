@@ -6,6 +6,8 @@ import '../services/firebase_service.dart';
 import 'meetings_screen.dart';
 import 'collection_screen.dart';
 import 'profile_screen.dart';
+import 'chapter_screen.dart';
+import 'milestone_screen.dart';
 import '../data/chapters_data.dart';
 
 const Color kTeal = Color(0xFF1A6B58);
@@ -30,17 +32,56 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
+  int? _activeChapter;
+  int? _milestoneChapter;
+  
+  void _openChapter(int num) {
+    setState(() {
+      _activeChapter = num;
+      _milestoneChapter = null;
+    });
+  }
+  
+  void _closeOverlay() {
+    setState(() {
+      _activeChapter = null;
+      _milestoneChapter = null;
+    });
+  }
+  
+  void _openMilestone() {
+    setState(() {
+      _milestoneChapter = _activeChapter;
+      _activeChapter = null;
+    });
+  }
 
   Widget _buildBody() {
+    if (_milestoneChapter != null) {
+      int cIndex = (_milestoneChapter! ~/ 3) - 1;
+      if (cIndex < 0) cIndex = 0;
+      return MilestoneScreen(onBack: _closeOverlay, cardIndex: cIndex);
+    }
+    if (_activeChapter != null) {
+      return ChapterScreen(
+        chapterNum: _activeChapter!,
+        onBack: _closeOverlay,
+        onMilestone: _openMilestone,
+      );
+    }
     switch (_currentIndex) {
       case 0:
-        return const RoadmapTab();
+        return RoadmapTab(onChapterTap: _openChapter);
       case 1:
         return const CollectionScreen();
       case 2:
         return const MeetingsScreen();
       case 3:
-        return const ProfileScreen();
+        return ProfileScreen(onViewCards: () {
+          setState(() {
+            _currentIndex = 1; // Collection tab
+          });
+        });
       default:
         return const Center(child: Text('Under Construction'));
     }
@@ -48,9 +89,15 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kCream,
-      body: _buildBody(),
+    return PopScope(
+      canPop: _activeChapter == null && _milestoneChapter == null,
+      onPopInvoked: (didPop) {
+        if (didPop) return;
+        _closeOverlay();
+      },
+      child: Scaffold(
+        backgroundColor: kCream,
+        body: _buildBody(),
       bottomNavigationBar: Container(
         padding: const EdgeInsets.only(top: 8, bottom: 20, left: 16, right: 16),
         decoration: const BoxDecoration(
@@ -67,6 +114,7 @@ class _MainScreenState extends State<MainScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -74,7 +122,11 @@ class _MainScreenState extends State<MainScreen> {
     final active = _currentIndex == index;
     return GestureDetector(
       onTap: () {
-        setState(() => _currentIndex = index);
+        setState(() {
+          _activeChapter = null;
+          _milestoneChapter = null;
+          _currentIndex = index;
+        });
       },
       behavior: HitTestBehavior.opaque,
       child: Container(
@@ -104,7 +156,8 @@ class _MainScreenState extends State<MainScreen> {
 }
 
 class RoadmapTab extends StatelessWidget {
-  const RoadmapTab({super.key});
+  final void Function(int) onChapterTap;
+  const RoadmapTab({super.key, required this.onChapterTap});
 
   @override
   Widget build(BuildContext context) {
@@ -117,12 +170,19 @@ class RoadmapTab extends StatelessWidget {
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
         
         final data = snapshot.data!;
-        final chaptersCompleted = data['books'] ?? 0;
-        final currentChapter = chaptersCompleted + 1;
-        final av = (data['name'] ?? 'Reader').split(' ').map((e) => e.isNotEmpty ? e.substring(0,1) : '').take(2).join('').toUpperCase();
+        
+        return StreamBuilder<List<Map<String, dynamic>>>(
+          stream: FirebaseService().pastMeetingsStream,
+          builder: (context, pastSnap) {
+            if (!pastSnap.hasData) return const SizedBox();
+            final pastMeetings = pastSnap.data!;
+            
+            final int chaptersCompleted = (data['books'] as num?)?.toInt() ?? 0;
+            final currentChapter = chaptersCompleted + 1;
+            final av = (data['name'] ?? 'Reader').split(' ').map((e) => e.isNotEmpty ? e.substring(0,1) : '').take(2).join('').toUpperCase();
 
-        return Column(
-          children: [
+            return Column(
+              children: [
             // Header
             Container(
               color: kCard,
@@ -175,7 +235,7 @@ class RoadmapTab extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 itemCount: 18 + 6, // 18 chapters + 6 meetings
                 itemBuilder: (context, index) {
-                  return _buildTimelineItem(context, index, currentChapter);
+                  return _buildTimelineItem(context, index, currentChapter, pastMeetings);
                 },
               ),
             ),
@@ -183,9 +243,11 @@ class RoadmapTab extends StatelessWidget {
         );
       },
     );
+  },
+);
   }
 
-  Widget _buildTimelineItem(BuildContext context, int index, int currentChapter) {
+  Widget _buildTimelineItem(BuildContext context, int index, int currentChapter, List<Map<String, dynamic>> pastMeetings) {
     // Map index to roadmap item (interleaving chapters and meetings)
     // Chapters: 1, 2, 3, Meeting(3), 4, 5, 6, Meeting(6)...
     
@@ -195,19 +257,38 @@ class RoadmapTab extends StatelessWidget {
     int mod = index % 4; // 0, 1, 2, 3(meeting)
 
     if (mod == 3) {
-      return _buildMeetingNode(cycle * 3 + 3, currentChapter);
+      return _buildMeetingNode(context, cycle * 3 + 3, currentChapter, pastMeetings);
     } else {
       int chapterNum = cycle * 3 + mod + 1;
-      return _buildChapterNode(context, chapterNum, currentChapter);
+      bool isCompleted = chapterNum < currentChapter;
+      return _buildChapterNode(context, chapterNum, currentChapter, isCompleted, onChapterTap);
     }
   }
 
-  Widget _buildMeetingNode(int afterNum, int currentChapter) {
-    bool isPast = currentChapter > afterNum;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+
+
+  Widget _buildMeetingNode(BuildContext context, int afterNum, int currentChapter, List<Map<String, dynamic>> pastMeetings) {
+    String meetingTitle = 'Chapters ${afterNum - 2}–$afterNum Deep Dive';
+    bool isPast = pastMeetings.any((m) => m['title'] == meetingTitle);
+
+    return GestureDetector(
+      onTap: () {
+        final email = (FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase();
+        if (!email.contains('menasaad')) {
+          // Do nothing if not admin
+          return;
+        }
+        if (currentChapter < afterNum) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cannot schedule yet. Club has not reached this meeting.')));
+          return;
+        }
+        // Allow admin to schedule this meeting
+        _showScheduleFromRoadmapDialog(context, meetingTitle);
+      },
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           SizedBox(
             width: 40,
             child: Stack(
@@ -260,21 +341,22 @@ class RoadmapTab extends StatelessWidget {
           ),
         ],
       ),
+      ),
     );
   }
 
-  Widget _buildChapterNode(BuildContext context, int num, int currentChapter) {
-    bool isDone = num < currentChapter;
-    bool isCurrent = num == currentChapter;
-    bool isLocked = num > currentChapter;
-    bool isMilestone = num % 3 == 0;
+  Widget _buildChapterNode(BuildContext context, int chapterNum, int currentChapter, bool isCompleted, void Function(int) onChapterTap) {
+    bool isDone = chapterNum < currentChapter;
+    bool isCurrent = chapterNum == currentChapter;
+    bool isLocked = chapterNum > currentChapter;
+    bool isMilestone = chapterNum % 3 == 0;
 
-    String title = headFirstJavaChapters[num - 1].title;
+    String title = headFirstJavaChapters[chapterNum - 1].title;
 
 
     Color nodeBg = const Color(0xFFEDE9E2);
     Color nodeBorder = kBorder;
-    Widget nodeContent = Text('$num', style: TextStyle(color: isLocked ? kBorder : kMuted, fontSize: 12, fontWeight: FontWeight.bold));
+    Widget nodeContent = Text('$chapterNum', style: TextStyle(color: isLocked ? kBorder : kMuted, fontSize: 12, fontWeight: FontWeight.bold));
 
     if (isDone) {
       nodeBg = kTeal;
@@ -283,11 +365,11 @@ class RoadmapTab extends StatelessWidget {
     } else if (isCurrent) {
       nodeBg = kCard;
       nodeBorder = kTeal;
-      nodeContent = Text('$num', style: const TextStyle(color: kTeal, fontSize: 14, fontWeight: FontWeight.w900));
+      nodeContent = Text('$chapterNum', style: const TextStyle(color: kTeal, fontSize: 14, fontWeight: FontWeight.w900));
     }
 
     return GestureDetector(
-      onTap: isLocked ? null : () => Navigator.pushNamed(context, '/chapter', arguments: num),
+      onTap: isLocked ? null : () => onChapterTap(chapterNum),
       behavior: HitTestBehavior.opaque,
       child: IntrinsicHeight(
         child: Row(
@@ -328,7 +410,7 @@ class RoadmapTab extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            Text('CH $num', style: TextStyle(color: isDone || isCurrent ? kTeal : kMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                            Text('CH $chapterNum', style: TextStyle(color: isDone || isCurrent ? kTeal : kMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
                             if (isMilestone && !isDone && !isCurrent) ...[
                               const SizedBox(width: 4),
                               const Icon(Icons.star, color: kAmber, size: 12),
@@ -346,14 +428,14 @@ class RoadmapTab extends StatelessWidget {
                         ),
                         if (isDone || isCurrent || (isMilestone && (isDone || isCurrent))) ...[
                           const SizedBox(height: 8),
-                          Row(
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
                             children: [
                               if (isDone) _buildTag('Complete', kTealLight, kTeal, Icons.check),
                               if (isCurrent) _buildTag('In progress', kTeal.withOpacity(0.08), kTeal, Icons.play_arrow, border: kTeal.withOpacity(0.27)),
-                              if (isMilestone && (isDone || isCurrent)) ...[
-                                if (isDone || isCurrent) const SizedBox(width: 6),
+                              if (isMilestone && (isDone || isCurrent)) 
                                 _buildTag('Milestone', kAmberLight, kAmber, Icons.star),
-                              ],
                             ],
                           ),
                         ]
@@ -386,6 +468,115 @@ class RoadmapTab extends StatelessWidget {
           const SizedBox(width: 4),
           Text(label, style: TextStyle(color: text, fontSize: 10, fontWeight: FontWeight.bold)),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showScheduleFromRoadmapDialog(BuildContext context, String expectedTitle) async {
+    String selectedSchedule = '';
+    int? selectedTimestamp;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => Dialog(
+          backgroundColor: Colors.transparent,
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: kCard,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: kBorder),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(color: kPurpleLight, borderRadius: BorderRadius.circular(8)),
+                      child: const Icon(Icons.edit_calendar, color: kPurple),
+                    ),
+                    const SizedBox(width: 12),
+                    const Text('Schedule Meeting', style: TextStyle(color: kCharcoal, fontSize: 18, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text('Schedule this meeting for "$expectedTitle"?', style: const TextStyle(color: kMuted, fontSize: 13)),
+                const SizedBox(height: 24),
+                const Text('DATE & TIME', style: TextStyle(color: kMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
+                const SizedBox(height: 8),
+                GestureDetector(
+                  onTap: () async {
+                    DateTime? d = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
+                    if (d == null) return;
+                    if (!context.mounted) return;
+                    TimeOfDay? t = await showTimePicker(context: context, initialTime: TimeOfDay.now());
+                    if (t == null) return;
+                    setDialogState(() {
+                      selectedSchedule = '${d.day}/${d.month}/${d.year} · ${t.format(context)}';
+                      selectedTimestamp = DateTime(d.year, d.month, d.day, t.hour, t.minute).millisecondsSinceEpoch;
+                    });
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: kCream,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: kBorder),
+                    ),
+                    child: Text(selectedSchedule.isEmpty ? 'Tap to select...' : selectedSchedule, style: TextStyle(color: selectedSchedule.isEmpty ? kMuted : kCharcoal, fontSize: 14, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+                const SizedBox(height: 32),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(ctx),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: kCream,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text('Cancel', style: TextStyle(color: kMuted, fontSize: 14, fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () {
+                          if (selectedSchedule.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a date and time.')));
+                            return;
+                          }
+                          FirebaseService().updateMeetingConfig(expectedTitle, selectedSchedule, false, timestamp: selectedTimestamp);
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Meeting scheduled!')));
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: kPurple,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text('Save', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class FirebaseService {
@@ -8,10 +9,16 @@ class FirebaseService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   Stream<List<Map<String, dynamic>>> get questionsStream {
+    final String currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
     return _db.collection('questions')
         .orderBy('votes', descending: true)
         .snapshots()
-        .map((snapshot) => snapshot.docs.map((doc) => doc.data()).toList());
+        .map((snapshot) => snapshot.docs.map((doc) {
+              var data = doc.data();
+              List upvoters = data['upvoters'] ?? [];
+              data['voted'] = upvoters.contains(currentUserId);
+              return data;
+            }).toList());
   }
 
   Stream<List<Map<String, dynamic>>> get leadersStream {
@@ -21,22 +28,97 @@ class FirebaseService {
         .map((snapshot) => snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList());
   }
 
-  Future<void> askQuestion(String text) async {
-    var doc = _db.collection('questions').doc();
-    await doc.set({
-      'id': doc.id,
-      'author': 'You',
-      'avatar': 'YO',
-      'text': text,
-      'votes': 1,
-      'voted': true,
+  Stream<Map<String, dynamic>> get meetingConfigStream {
+    return _db.collection('config').doc('meeting').snapshots().map((doc) {
+      if (!doc.exists) return {'title': '', 'schedule': '', 'active': false};
+      return doc.data() as Map<String, dynamic>;
     });
   }
 
-  Future<void> vote(String id, int delta) async {
-    await _db.collection('questions').doc(id).update({
-      'votes': FieldValue.increment(delta),
+  Stream<List<Map<String, dynamic>>> get pastMeetingsStream {
+    return _db.collection('past_meetings')
+        .orderBy('order', descending: true)
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList());
+  }
+
+  Future<void> updateMeetingConfig(String title, String schedule, bool active, {int? timestamp}) async {
+    final Map<String, dynamic> data = {
+      'title': title,
+      'schedule': schedule,
+      'active': active,
+    };
+    if (timestamp != null) {
+      data['timestamp'] = timestamp;
+    }
+    await _db.collection('config').doc('meeting').set(data, SetOptions(merge: true));
+  }
+
+  Future<void> archiveMeeting(String title, String date, List<Map<String, dynamic>> questions) async {
+    // Prevent duplicate archiving
+    var existing = await _db.collection('past_meetings').where('title', isEqualTo: title).get();
+    if (existing.docs.isNotEmpty) {
+      // Already archived. Just clear the active meeting.
+      await updateMeetingConfig('', '', false);
+      return;
+    }
+
+    // Determine max order
+    var past = await _db.collection('past_meetings').orderBy('order', descending: true).limit(1).get();
+    int order = 1;
+    if (past.docs.isNotEmpty) {
+      order = (past.docs.first.data()['order'] ?? 0) + 1;
+    }
+    
+    // Add to past meetings
+    await _db.collection('past_meetings').add({
+      'title': title,
+      'date': date,
+      'hasNotes': true, // or dynamically based on questions
+      'order': order,
+      'questions': questions,
     });
+
+    // Clear active meeting config
+    await updateMeetingConfig('', '', false);
+
+    // Delete all current questions
+    var qs = await _db.collection('questions').get();
+    for (var doc in qs.docs) {
+      await doc.reference.delete();
+    }
+  }
+
+  Future<void> askQuestion(String text) async {
+    final user = FirebaseAuth.instance.currentUser;
+    var doc = _db.collection('questions').doc();
+    await doc.set({
+      'id': doc.id,
+      'uid': user?.uid,
+      'author': user?.displayName ?? 'Anonymous',
+      'avatar': (user?.displayName ?? '?').substring(0, 1).toUpperCase(),
+      'text': text,
+      'votes': 1,
+      'upvoters': [user?.uid ?? ''],
+    });
+  }
+
+  Future<void> toggleVote(String id, bool isUpvoting) async {
+    final String currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (currentUserId.isEmpty) return;
+    
+    await _db.collection('questions').doc(id).update({
+      'votes': FieldValue.increment(isUpvoting ? 1 : -1),
+      'upvoters': isUpvoting ? FieldValue.arrayUnion([currentUserId]) : FieldValue.arrayRemove([currentUserId]),
+    });
+  }
+
+  Future<void> deleteQuestion(String id) async {
+    await _db.collection('questions').doc(id).delete();
+  }
+
+  Future<void> deletePastMeeting(String id) async {
+    await _db.collection('past_meetings').doc(id).delete();
   }
 
   Stream<Map<String, dynamic>?> userStream(String userId) {
@@ -56,7 +138,36 @@ class FirebaseService {
     });
   }
 
-  Future<bool> completeChapterAndQuiz(String userId) async {
+  Future<void> _setExercisesForChapter(String userId, int chapter) async {
+    final exercisesRef = _db.collection('users').doc(userId).collection('exercises');
+    final existing = await exercisesRef.get();
+    for (var doc in existing.docs) {
+      await doc.reference.delete();
+    }
+    
+    List<Map<String, dynamic>> exercises = [];
+    if (chapter == 1) {
+      exercises = [
+        {'label': 'Download IntelliJ IDEA', 'done': false, 'order': 1},
+        {'label': 'Read the chapter', 'done': false, 'order': 2},
+        {'label': 'Run the "Sharpen your pencil" code examples', 'done': false, 'order': 3},
+        {'label': 'Complete all "Be the compiler" puzzles', 'done': false, 'order': 4},
+        {'label': 'Review the crossword puzzle', 'done': false, 'order': 5},
+      ];
+    } else {
+      exercises = [
+        {'label': 'Read Chapter $chapter', 'done': false, 'order': 1},
+        {'label': 'Run the "Sharpen your pencil" code examples', 'done': false, 'order': 2},
+        {'label': 'Complete all "Be the compiler" puzzles', 'done': false, 'order': 3},
+      ];
+    }
+    
+    for (var ex in exercises) {
+      await exercisesRef.add(ex);
+    }
+  }
+
+  Future<bool> completeChapterAndQuiz(String userId, int chapterNum) async {
     // Determine points based on day of week
     // Saturday = 6 (in Dart DateTime, Monday=1, Sunday=7, Saturday=6)
     int weekday = DateTime.now().weekday;
@@ -67,32 +178,63 @@ class FirebaseService {
 
     // Update user stats
     final docRef = _db.collection('users').doc(userId);
+    int nextChapterToSet = 1;
     bool result = await _db.runTransaction((transaction) async {
       final doc = await transaction.get(docRef);
       if (!doc.exists) return false;
       
       int currentBooks = doc.data()?['books'] ?? 0;
+      
+      // Prevent duplicate rewards if they already completed this chapter
+      if (currentBooks >= chapterNum) {
+        return false;
+      }
+      
       int currentXp = doc.data()?['xp'] ?? 0;
       int currentCards = doc.data()?['cards'] ?? 0;
+      int currentStreak = doc.data()?['streak'] ?? 0;
       
-      int nextChapter = currentBooks + 1;
-      bool milestoneHit = nextChapter % 3 == 0;
+      nextChapterToSet = currentBooks + 1;
+      bool milestoneHit = nextChapterToSet % 3 == 0;
       
       transaction.update(docRef, {
-        'books': nextChapter,
+        'books': nextChapterToSet,
         'xp': currentXp + points,
         'cards': milestoneHit ? currentCards + 1 : currentCards,
+        'streak': currentStreak + 1,
       });
       return milestoneHit;
     });
     
-    // Also reset exercises for the next chapter
-    final exercises = await _db.collection('users').doc(userId).collection('exercises').get();
-    for (var ex in exercises.docs) {
-      await ex.reference.update({'done': false});
+    // Reset exercises for the upcoming new chapter
+    int newActiveChapter = nextChapterToSet + 1;
+    if (newActiveChapter > 1) {
+      await _setExercisesForChapter(userId, newActiveChapter);
     }
     
     return result;
+  }
+
+  Future<bool> attendMeeting(String userId, String meetingId, bool onTime) async {
+    if (!onTime) return false; // 0 points if not on time
+    
+    final docRef = _db.collection('users').doc(userId);
+    return await _db.runTransaction((transaction) async {
+      final doc = await transaction.get(docRef);
+      if (!doc.exists) return false;
+      
+      List attended = doc.data()?['attendedMeetings'] ?? [];
+      if (attended.contains(meetingId)) return false;
+
+      int currentXp = doc.data()?['xp'] ?? 0;
+      int currentStreak = doc.data()?['streak'] ?? 0;
+      transaction.update(docRef, {
+        'xp': currentXp + 20,
+        'streak': currentStreak + 1,
+        'attendedMeetings': FieldValue.arrayUnion([meetingId])
+      });
+      return true;
+    });
   }
 
   Stream<List<Map<String, dynamic>>> get milestonesStream {
@@ -117,34 +259,39 @@ class FirebaseService {
       });
 
       // Add default exercises for Chapter 1
-      final List<Map<String, dynamic>> defaultExercises = [
-        {'label': 'Download IDE Netbeans', 'done': false, 'order': 1},
-        {'label': 'Read the chapter', 'done': false, 'order': 2},
-        {'label': 'Run the "Sharpen your pencil" code examples', 'done': false, 'order': 3},
-        {'label': 'Complete all "Be the compiler" puzzles', 'done': false, 'order': 4},
-        {'label': 'Review the crossword puzzle', 'done': false, 'order': 5},
-      ];
-      for (var ex in defaultExercises) {
-        await docRef.collection('exercises').add(ex);
-      }
+      await _setExercisesForChapter(userId, 1);
     }
   }
 
   Future<void> seedDatabase() async {
-    // Only seed if empty
-    var questions = await _db.collection('questions').limit(1).get();
-    if (questions.docs.isEmpty) {
-      final List<Map<String, dynamic>> initialQuestions = [
-        {'author': 'Layla M.', 'avatar': 'L', 'text': 'How do instance variables differ from local variables in terms of scope and lifetime?', 'votes': 8, 'voted': false},
-        {'author': 'Omar K.', 'avatar': 'O', 'text': 'What is the difference between pass-by-value and pass-by-reference in Java?', 'votes': 6, 'voted': false},
-        {'author': 'Sara T.', 'avatar': 'S', 'text': 'Can you explain encapsulation with a real-world analogy?', 'votes': 5, 'voted': true},
-        {'author': 'Zaid A.', 'avatar': 'Z', 'text': 'Why does Java not support multiple inheritance with classes but allows it with interfaces?', 'votes': 4, 'voted': false},
-        {'author': 'Hassan B.', 'avatar': 'H', 'text': 'What happens in memory when you create an object with the new keyword?', 'votes': 4, 'voted': false},
-      ];
-      for (var q in initialQuestions) {
-        var doc = _db.collection('questions').doc();
-        q['id'] = doc.id;
-        await doc.set(q);
+    try {
+      // Cleanup: remove "Discuss the chapter in the club meeting" from all existing users
+      var users = await _db.collection('users').get();
+    for (var u in users.docs) {
+      int completedBooks = u.data()['books'] ?? 0;
+      int expectedChapter = completedBooks + 1;
+      
+      var currentExercises = await u.reference.collection('exercises').orderBy('order').get();
+      if (currentExercises.docs.isNotEmpty) {
+        String firstLabel = currentExercises.docs.first.data()['label'] ?? '';
+        bool mismatch = false;
+        if (expectedChapter == 1 && firstLabel != 'Download IntelliJ IDEA') mismatch = true;
+        if (expectedChapter > 1 && !firstLabel.contains(expectedChapter.toString())) mismatch = true;
+        
+        if (mismatch) {
+          await _setExercisesForChapter(u.id, expectedChapter);
+        }
+      } else {
+        await _setExercisesForChapter(u.id, expectedChapter);
+      }
+      var exercises = await u.reference.collection('exercises').where('label', isEqualTo: 'Discuss the chapter in the club meeting').get();
+      for (var e in exercises.docs) {
+        await e.reference.delete();
+      }
+
+      var netbeans = await u.reference.collection('exercises').where('label', isEqualTo: 'Download IDE Netbeans').get();
+      for (var e in netbeans.docs) {
+        await e.reference.update({'label': 'Download IntelliJ IDEA'});
       }
     }
 
@@ -204,6 +351,35 @@ class FirebaseService {
       for (var m in ms) {
         await _db.collection('milestones').add(m);
       }
+    }
+
+    // Removed dummy past meetings seed
+    } catch (e) {
+      print('seedDatabase error: $e');
+    }
+  }
+
+  Future<void> clearMilestonesForTesting() async {
+    final users = await _db.collection('users').get();
+    for (var doc in users.docs) {
+      await doc.reference.update({
+        'books': 0,
+        'cards': 0,
+        'xp': 0,
+        'attendedMeetings': [],
+      });
+    }
+
+    // Also clear all discussion questions
+    final questions = await _db.collection('questions').get();
+    for (var doc in questions.docs) {
+      await doc.reference.delete();
+    }
+    
+    // Clear past meetings
+    final past = await _db.collection('past_meetings').get();
+    for (var doc in past.docs) {
+      await doc.reference.delete();
     }
   }
 }

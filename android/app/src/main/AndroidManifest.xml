@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:label="reading_club"
+        android:label="Head First Java"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

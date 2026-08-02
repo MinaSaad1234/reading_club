@@ -1,9 +1,12 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'main_screen.dart' show kTeal, kAmber, kTealLight;
+import 'main_screen.dart';
+import '../data/cards_data.dart' hide kTeal, kTealLight, kAmber, kPurple;
 
 class MilestoneScreen extends StatefulWidget {
-  const MilestoneScreen({super.key});
+  final VoidCallback? onBack;
+  final int cardIndex;
+  const MilestoneScreen({super.key, this.onBack, this.cardIndex = 0});
 
   @override
   State<MilestoneScreen> createState() => _MilestoneScreenState();
@@ -228,6 +231,7 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
           AnimatedBuilder(
             animation: _revealController,
             builder: (context, child) {
+              final cardData = milestoneCards[widget.cardIndex];
               return Transform(
                 transform: Matrix4.identity()
                   ..setEntry(3, 2, 0.001)
@@ -235,7 +239,7 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                 alignment: Alignment.center,
                 child: Transform.scale(
                   scale: _revealScale.value,
-                  child: _buildTradingCard(155, 218),
+                  child: _buildTradingCard(155, 218, cardData),
                 ),
               );
             },
@@ -288,13 +292,14 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                 AnimatedBuilder(
                   animation: _slowSpinController,
                   builder: (context, child) {
+                    final cardData = milestoneCards[widget.cardIndex];
                     return Transform(
                       transform: Matrix4.identity()
                         ..setEntry(3, 2, 0.001)
                         ..rotateX(_slowTilt.value * math.pi / 180)
                         ..rotateY(_slowSpinController.value * 2 * math.pi),
                       alignment: Alignment.center,
-                      child: _buildTradingCard(148, 210),
+                      child: _buildTradingCard(148, 210, cardData),
                     );
                   },
                 ),
@@ -309,11 +314,11 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                 ),
                 const SizedBox(height: 8),
                 RichText(
-                  text: const TextSpan(
-                    style: TextStyle(color: Color(0xAAFEFAF3), fontSize: 12),
+                  text: TextSpan(
+                    style: const TextStyle(color: Color(0xAAFEFAF3), fontSize: 12),
                     children: [
-                      TextSpan(text: 'Complete Ch 1-3 · '),
-                      TextSpan(text: 'Breaking the Surface', style: TextStyle(color: kAmber, fontWeight: FontWeight.bold)),
+                      TextSpan(text: 'Complete ${milestoneCards[widget.cardIndex]['range']} · '),
+                      TextSpan(text: milestoneCards[widget.cardIndex]['label'], style: const TextStyle(color: kAmber, fontWeight: FontWeight.bold)),
                     ],
                   ),
                 ),
@@ -321,7 +326,10 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
 
                 // Buttons
                 GestureDetector(
-                  onTap: () => Navigator.pop(context),
+                  onTap: () {
+                    if (widget.onBack != null) widget.onBack!();
+                    else Navigator.pop(context);
+                  },
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -340,7 +348,10 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                 ),
                 const SizedBox(height: 12),
                 GestureDetector(
-                  onTap: () => Navigator.pop(context),
+                  onTap: () {
+                    if (widget.onBack != null) widget.onBack!();
+                    else Navigator.pop(context);
+                  },
                   child: const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: Text(
@@ -385,48 +396,46 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
     );
   }
 
-  Widget _buildTradingCard(double width, double height) {
+  Widget _buildTradingCard(double width, double height, Map<String, dynamic> cardData) {
     return AnimatedBuilder(
       animation: _glowController,
       builder: (context, child) {
-        // card-inner-glow
-        // 0% -> 100%: 16px 4px 0.5, 40px 8px 0.2
-        // 50%: 28px 8px 0.75, 60px 16px 0.35
         double v = _glowController.value; // goes 0 to 1 back to 0
+        
+        final List<Color> bg = cardData['bg'];
+        final Color accent = cardData['accent'];
         
         return Container(
           width: width,
           height: height,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            gradient: const SweepGradient(
+            gradient: SweepGradient(
               center: FractionalOffset.center,
-              colors: [kAmber, Color(0xFFF5D060), Color(0xFF4A90E2), Color(0xFFA8E6CF), kAmber, Color(0xFFF5D060), Color(0xFF4A90E2), kAmber],
-              stops: [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 1.0],
+              colors: [accent, const Color(0xFFF5D060), accent.withOpacity(0.5), const Color(0xFFA8E6CF), accent, const Color(0xFFF5D060), accent.withOpacity(0.5), accent],
+              stops: const [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 1.0],
             ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF1A6B58).withOpacity(0.5 + (0.25 * v)),
+                color: accent.withOpacity(0.5 + (0.25 * v)),
                 blurRadius: 16.0 + (12.0 * v),
                 spreadRadius: 4.0 + (4.0 * v),
               ),
               BoxShadow(
-                color: const Color(0xFF1A6B58).withOpacity(0.2 + (0.15 * v)),
+                color: accent.withOpacity(0.2 + (0.15 * v)),
                 blurRadius: 40.0 + (20.0 * v),
                 spreadRadius: 8.0 + (8.0 * v),
               ),
             ],
           ),
           padding: const EdgeInsets.all(2),
-          child: _buildCardFaces(width, height),
+          child: _buildCardFaces(width, height, cardData),
         );
       }
     );
   }
 
-  Widget _buildCardFaces(double width, double height) {
-    // We determine front or back face based on rotation.
-    // _revealRotation (phase 1) or _slowSpinController (phase 2)
+  Widget _buildCardFaces(double width, double height, Map<String, dynamic> cardData) {
     double angle = 0;
     if (!_showPopup) {
       angle = _revealRotation.value * math.pi / 180;
@@ -434,10 +443,18 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
       angle = _slowSpinController.value * 2 * math.pi;
     }
     
-    // Determine if we are looking at the back of the card
-    // Modulo 2pi to keep within 0-360 deg
     double normalized = angle % (2 * math.pi);
     bool isBack = normalized > (math.pi / 2) && normalized < (math.pi * 1.5);
+
+    final List<Color> bg = cardData['bg'];
+    final Color accent = cardData['accent'];
+    final Color accentGlow = cardData['accentGlow'];
+    final String label = cardData['label'];
+    final String range = cardData['range'];
+    final String icon = cardData['icon'];
+    final String numId = cardData['num'];
+    final String rarity = cardData['rarity'];
+    final int xp = cardData['xp'];
 
     if (isBack) {
       return Transform(
@@ -464,11 +481,11 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
         Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            gradient: const LinearGradient(
+            gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFF0B3D2E), Color(0xFF082C20), Color(0xFF061F16)],
-              stops: [0.0, 0.45, 1.0],
+              colors: [bg[0], bg[1], const Color(0xFF061F16)],
+              stops: const [0.0, 0.45, 1.0],
             ),
           ),
           child: Column(
@@ -476,16 +493,16 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
               // Top Header
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0x444A90E2)))),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: accent.withOpacity(0.3)))),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('HEAD FIRST JAVA', style: TextStyle(color: kAmber, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
                     Row(
                       children: [
-                        _dot(kAmber, 0.5), const SizedBox(width: 2),
-                        _dot(const Color(0xFFF5D060), 1.0), const SizedBox(width: 2),
-                        _dot(kAmber, 0.5),
+                        _dot(accent, 0.5), const SizedBox(width: 2),
+                        _dot(accentGlow, 1.0), const SizedBox(width: 2),
+                        _dot(accent, 0.5),
                       ],
                     )
                   ],
@@ -497,10 +514,10 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                   alignment: Alignment.center,
                   children: [
                     Container(
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         gradient: RadialGradient(
-                          colors: [Color(0x331A6B58), Colors.transparent],
-                          stops: [0.0, 0.7],
+                          colors: [accent.withOpacity(0.2), Colors.transparent],
+                          stops: const [0.0, 0.7],
                         ),
                       ),
                     ),
@@ -508,7 +525,7 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                     Positioned.fill(
                       child: Opacity(
                         opacity: 0.2,
-                        child: CustomPaint(painter: CardArtPainter()),
+                        child: CustomPaint(painter: CardArtPainter(color: accent)),
                       ),
                     ),
                     // Icon
@@ -519,14 +536,14 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                           width: 52, height: 52,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: const RadialGradient(colors: [Color(0xCC1A6B58), Color(0xFF041810)]),
-                            border: Border.all(color: const Color(0xFF4A90E2), width: 1.5),
-                            boxShadow: const [BoxShadow(color: Color(0x881A6B58), blurRadius: 16)],
+                            gradient: RadialGradient(colors: [accent.withOpacity(0.8), const Color(0xFF041810)]),
+                            border: Border.all(color: accentGlow, width: 1.5),
+                            boxShadow: [BoxShadow(color: accent.withOpacity(0.5), blurRadius: 16)],
                           ),
-                          child: const Center(child: Text('☕', style: TextStyle(fontSize: 26))),
+                          child: Center(child: Text(icon, style: const TextStyle(fontSize: 26))),
                         ),
                         const SizedBox(height: 4),
-                        const Text('CHAPTERS 1–3', style: TextStyle(color: kTealLight, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+                        Text('CHAPTERS $range'.toUpperCase(), style: TextStyle(color: accentGlow, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
                       ],
                     ),
                   ],
@@ -534,17 +551,17 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
               ),
               // Bottom Info
               Container(
-                decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: Color(0x444A90E2))),
-                  gradient: LinearGradient(colors: [Color(0x221A6B58), Colors.transparent]),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: accent.withOpacity(0.3))),
+                  gradient: LinearGradient(colors: [accent.withOpacity(0.15), Colors.transparent]),
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: const Column(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Breaking the Surface', style: TextStyle(color: Color(0xFFFEFAF3), fontSize: 11, fontWeight: FontWeight.w900)),
-                    SizedBox(height: 2),
-                    Text('Beginner · Common · #001', style: TextStyle(color: Color(0x99E6F5F1), fontSize: 8)),
+                    Text(label, style: const TextStyle(color: Color(0xFFFEFAF3), fontSize: 11, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 2),
+                    Text('$rarity · Common · #$numId', style: const TextStyle(color: Color(0x99E6F5F1), fontSize: 8)),
                   ],
                 ),
               ),
@@ -559,7 +576,7 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     _stat('PWR', '★★★'),
-                    _stat('XP', '450'),
+                    _stat('XP', '$xp'),
                     _stat('RANK', 'C'),
                   ],
                 ),
@@ -580,12 +597,12 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
                     gradient: LinearGradient(
                       begin: Alignment(-1.5 + (_pulseController.value * 3), -1),
                       end: Alignment(-0.5 + (_pulseController.value * 3), 1),
-                      colors: const [
+                      colors: [
                         Colors.transparent,
-                        Color(0x44A8E6CF),
-                        Color(0x33C98A0A),
-                        Color(0x336E5FAD),
-                        Color(0x44A8E6CF),
+                        accentGlow.withOpacity(0.3),
+                        kAmber.withOpacity(0.2),
+                        const Color(0x336E5FAD),
+                        accentGlow.withOpacity(0.3),
                         Colors.transparent,
                       ],
                       stops: const [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
@@ -615,9 +632,12 @@ class _MilestoneScreenState extends State<MilestoneScreen> with TickerProviderSt
 }
 
 class CardArtPainter extends CustomPainter {
+  final Color color;
+  CardArtPainter({required this.color});
+
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xFF4A90E2)..strokeWidth = 0.5..style = PaintingStyle.stroke;
+    final paint = Paint()..color = color..strokeWidth = 0.5..style = PaintingStyle.stroke;
     
     // Draw some dotted lines
     double dashWidth = 4, dashSpace = 6;
@@ -629,8 +649,8 @@ class CardArtPainter extends CustomPainter {
     _drawDashedLine(canvas, Offset(72, 0), Offset(72, size.height), paint, dashWidth, dashSpace);
     _drawDashedLine(canvas, Offset(108, 0), Offset(108, size.height), paint, dashWidth, dashSpace);
 
-    canvas.drawCircle(const Offset(72, 65), 28, Paint()..color = const Color(0xFF4A90E2)..strokeWidth = 0.8..style = PaintingStyle.stroke);
-    canvas.drawCircle(const Offset(72, 65), 18, Paint()..color = kAmber.withOpacity(0.6)..strokeWidth = 0.5..style = PaintingStyle.stroke);
+    canvas.drawCircle(const Offset(72, 65), 28, Paint()..color = color..strokeWidth = 0.8..style = PaintingStyle.stroke);
+    canvas.drawCircle(const Offset(72, 65), 18, Paint()..color = color.withOpacity(0.6)..strokeWidth = 0.5..style = PaintingStyle.stroke);
   }
 
   void _drawDashedLine(Canvas canvas, Offset p1, Offset p2, Paint paint, double dashWidth, double dashSpace) {

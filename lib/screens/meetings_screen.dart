@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/firebase_service.dart';
 import 'main_screen.dart' show kTeal, kTealLight, kAmber, kPurple, kPurpleLight, kCream, kCharcoal, kCharcoalSoft, kMuted, kBorder, kCard;
 
@@ -16,6 +18,14 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
   final TextEditingController _qController = TextEditingController();
 
   List<Map<String, dynamic>> _questions = [];
+  List<Map<String, dynamic>> _pastMeetings = [];
+  bool _attended = false;
+  
+  String _schedule = '';
+  String _meetingTitle = '';
+  int _meetingTimestamp = 0;
+  
+  final _questionController = TextEditingController();
 
   @override
   void initState() {
@@ -27,18 +37,45 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
         });
       }
     });
+
+    FirebaseService().meetingConfigStream.listen((data) {
+      if (mounted) {
+        setState(() {
+          _schedule = data['schedule'] ?? '';
+          _meetingTitle = data['title'] ?? '';
+          _meetingTimestamp = data['timestamp'] ?? 0;
+        });
+      }
+    });
+
+    FirebaseService().pastMeetingsStream.listen((data) {
+      if (mounted) {
+        setState(() {
+          _pastMeetings = data;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _questionController.dispose();
+    super.dispose();
   }
 
   void _vote(String id) {
+    // Optimistic UI update
     setState(() {
       for (var q in _questions) {
         if (q['id'] == id) {
           if (q['voted'] == true) {
-            FirebaseService().vote(id, -1);
+            FirebaseService().toggleVote(id, false);
             q['voted'] = false;
+            q['votes'] = (q['votes'] ?? 1) - 1;
           } else {
-            FirebaseService().vote(id, 1);
+            FirebaseService().toggleVote(id, true);
             q['voted'] = true;
+            q['votes'] = (q['votes'] ?? 0) + 1;
           }
         }
       }
@@ -74,6 +111,19 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
                           Text('In-person sessions every 3 chapters', style: TextStyle(color: kMuted, fontSize: 12)),
                         ],
                       ),
+                      // Admin Tools button
+                      if ((FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase().contains('menasaad'))
+                        GestureDetector(
+                          onTap: () => _showAdminDashboard(context),
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: const BoxDecoration(
+                              color: kTealLight,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.admin_panel_settings, color: kTeal, size: 20),
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -101,6 +151,76 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
       ),
     );
   }
+
+  void _showAdminDashboard(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          padding: const EdgeInsets.all(24),
+          decoration: const BoxDecoration(
+            color: kCard,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: kTealLight, borderRadius: BorderRadius.circular(8)),
+                    child: const Icon(Icons.admin_panel_settings, color: kTeal),
+                  ),
+                  const SizedBox(width: 12),
+                  const Text('Admin Dashboard', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: kCharcoal)),
+                ],
+              ),
+              const SizedBox(height: 24),
+              
+              // Archive Meeting
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.archive, color: kCharcoal),
+                title: const Text('End & Archive Meeting', style: TextStyle(fontWeight: FontWeight.bold, color: kCharcoal)),
+                subtitle: const Text('Moves to past and clears current', style: TextStyle(color: kMuted)),
+                trailing: const Icon(Icons.chevron_right, color: kMuted),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  if (_meetingTitle.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No active meeting to archive.')));
+                    return;
+                  }
+                  await FirebaseService().archiveMeeting(_meetingTitle, _schedule, _questions);
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Meeting Archived!')));
+                },
+              ),
+              const Divider(color: kBorder),
+              
+              // Reset Data
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.delete_forever, color: Colors.red),
+                title: const Text('Reset All Milestones', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                subtitle: const Text('Wipes progress for all accounts (Debug)', style: TextStyle(color: kMuted)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  FirebaseService().clearMilestonesForTesting();
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Milestones Cleared for all users!')));
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
 
   Widget _buildTab(bool isUpcoming, String title) {
     bool active = _isUpcoming == isUpcoming;
@@ -130,249 +250,229 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
   }
 
   Widget _buildUpcoming() {
+    if (_meetingTitle.isEmpty) {
+      return const Center(
+        child: Text('No upcoming meetings scheduled.', style: TextStyle(color: kMuted, fontSize: 16, fontWeight: FontWeight.w500)),
+      );
+    }
+    
+    bool isMeetingTime = false;
+    bool isTooLate = false;
+    if (_meetingTimestamp > 0) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      isMeetingTime = now >= _meetingTimestamp;
+      isTooLate = now > _meetingTimestamp + 300000; // 5 mins for XP
+    }
+    
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       children: [
         // Meeting Card
         Container(
+          padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
             color: kCard,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(24),
             border: Border.all(color: kBorder),
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                height: 4,
-                decoration: const BoxDecoration(
-                  borderRadius: BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
-                  gradient: LinearGradient(colors: [kPurple, kTeal]),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: isMeetingTime ? kTealLight : kCream,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: const [
-                            Text('Chapters 4–6 Deep Dive', style: TextStyle(color: kCharcoal, fontSize: 13, fontWeight: FontWeight.bold)),
-                            SizedBox(height: 2),
-                            Text('Saturday, Apr 12 · 4:00 PM', style: TextStyle(color: kMuted, fontSize: 11)),
-                          ],
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(color: kPurpleLight, borderRadius: BorderRadius.circular(8)),
-                          child: const Text('Upcoming', style: TextStyle(color: kPurple, fontSize: 10, fontWeight: FontWeight.bold)),
-                        )
+                        Container(width: 6, height: 6, decoration: BoxDecoration(color: isMeetingTime ? kTeal : kMuted, shape: BoxShape.circle)),
+                        const SizedBox(width: 6),
+                        Text(isMeetingTime ? 'Join now' : 'Scheduled', style: TextStyle(color: isMeetingTime ? kTeal : kMuted, fontSize: 11, fontWeight: FontWeight.bold)),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: kCream, borderRadius: BorderRadius.circular(12)),
-                      child: Row(
-                        children: const [
-                          Icon(Icons.location_on_outlined, color: kMuted, size: 14),
-                          SizedBox(width: 8),
-                          Text('Online', style: TextStyle(color: kCharcoalSoft, fontSize: 11)),
-                        ],
+                  ),
+                  const Icon(Icons.more_horiz, color: kMuted),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text(_meetingTitle, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: kCharcoal)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.access_time_filled, size: 14, color: kMuted),
+                  const SizedBox(width: 4),
+                  Text(_schedule, style: const TextStyle(color: kMuted, fontSize: 11)),
+                ],
+              ),
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: (!isMeetingTime) ? null : () async {
+                        final userId = FirebaseAuth.instance.currentUser?.uid;
+                        if (userId != null && !_attended && !isTooLate) {
+                          bool success = await FirebaseService().attendMeeting(userId, _schedule, true);
+                          setState(() => _attended = true);
+                          if (context.mounted) {
+                            if (success) {
+                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Attendance recorded! +20 XP'), backgroundColor: kTeal));
+                            }
+                          }
+                        } else if (userId != null && !_attended && isTooLate) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Joined meeting (Missed +20 XP check-in window)'), backgroundColor: Colors.orange));
+                          }
+                        }
+                        
+                        final Uri url = Uri.parse('https://meet.google.com/dky-eygm-ngk');
+                        if (await canLaunchUrl(url)) {
+                          await launchUrl(url, mode: LaunchMode.externalApplication);
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        decoration: BoxDecoration(
+                          color: _attended ? kTealLight : isMeetingTime ? kTeal : kMuted,
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: isMeetingTime && !_attended ? [BoxShadow(color: kTeal.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4))] : null,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(_attended ? 'Rejoin Meeting' : 'Join Meeting', style: TextStyle(color: _attended ? kTeal : !isMeetingTime ? kCharcoalSoft : Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(colors: [kTeal, Color(0xFF135042)]),
-                              borderRadius: BorderRadius.circular(12),
-                              boxShadow: [BoxShadow(color: kTeal.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4))],
-                            ),
-                            alignment: Alignment.center,
-                            child: const Text('Join & Record Attendance', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900)),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 1,
-                          child: GestureDetector(
-                            onTap: () => setState(() => _rsvp = !_rsvp),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: _rsvp ? kTealLight : kCream,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: _rsvp ? kTeal : kBorder, width: 1.5),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(_rsvp ? '✓ RSVP' : 'RSVP', style: TextStyle(color: _rsvp ? kTeal : kMuted, fontSize: 12, fontWeight: FontWeight.bold)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  ],
-                ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
         
-        const SizedBox(height: 24),
-        
-        // Questions
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Discussion Questions', style: TextStyle(color: kCharcoal, fontSize: 12, fontWeight: FontWeight.bold)),
-                Text('Vote to surface the best ones · ${_questions.length} / 10 submitted', style: const TextStyle(color: kMuted, fontSize: 10)),
-              ],
-            ),
-            if (!_isAsking)
-              GestureDetector(
-                onTap: () => setState(() => _isAsking = true),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: kTealLight,
-                    border: Border.all(color: kTeal, width: 1.5),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.add, color: kTeal, size: 14),
-                      SizedBox(width: 4),
-                      Text('Ask', style: TextStyle(color: kTeal, fontSize: 11, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ),
-              )
-          ],
-        ),
-        
-        if (_isAsking) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: kCream, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _qController,
-                    style: const TextStyle(fontSize: 12),
-                    decoration: const InputDecoration(
-                      hintText: 'What would you like to ask?',
-                      hintStyle: TextStyle(color: kMuted, fontSize: 12),
-                      border: InputBorder.none,
-                      isDense: true,
+        if (_questions.isNotEmpty) ...[
+          const SizedBox(height: 32),
+          const Text('Top Discussion Questions', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: kCharcoal, letterSpacing: 0.5)),
+          const SizedBox(height: 16),
+          ..._questions.map((q) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: kCard,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: kBorder),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(radius: 16, backgroundColor: kCream, child: Text(q['avatar'], style: const TextStyle(fontSize: 10, color: kTeal, fontWeight: FontWeight.bold))),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(q['author'], style: const TextStyle(fontSize: 11, color: kMuted, fontWeight: FontWeight.bold)),
+                            if ((FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase().contains('menasaad'))
+                              GestureDetector(
+                                onTap: () => FirebaseService().deleteQuestion(q['id']),
+                                child: const Icon(Icons.delete_outline, size: 14, color: Colors.red),
+                              )
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(q['text'], style: const TextStyle(color: kCharcoal, fontSize: 13, height: 1.4)),
+                      ],
                     ),
                   ),
-                ),
-                GestureDetector(
-                  onTap: () {
-                    if (_qController.text.trim().isEmpty) return;
-                    FirebaseService().askQuestion(_qController.text.trim());
-                    setState(() {
-                      _isAsking = false;
-                      _qController.clear();
-                    });
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(color: kTeal, borderRadius: BorderRadius.circular(8)),
-                    child: const Text('Post', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                  const SizedBox(width: 12),
+                  GestureDetector(
+                    onTap: () => _vote(q['id']),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: q['voted'] == true ? kTealLight : kCream,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(Icons.keyboard_arrow_up, size: 16, color: q['voted'] == true ? kTeal : kMuted),
+                          Text('${q['votes']}', style: TextStyle(color: q['voted'] == true ? kTeal : kCharcoalSoft, fontSize: 12, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ),
                   ),
-                )
-              ],
-            ),
-          )
+                ],
+              ),
+            );
+          }).toList(),
         ],
         
-        const SizedBox(height: 12),
-        
-        ..._questions.asMap().entries.map((entry) {
-          int idx = entry.key;
-          var q = entry.value;
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: kCard,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: idx == 0 ? kTeal.withOpacity(0.3) : kBorder),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                GestureDetector(
-                  onTap: () => _vote(q['id']),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 24, height: 24,
-                        decoration: BoxDecoration(
-                          color: q['voted'] ? kTeal : kCream,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: q['voted'] ? kTeal : kBorder, width: 1.5),
-                        ),
-                        child: Icon(Icons.keyboard_arrow_up, color: q['voted'] ? Colors.white : kMuted, size: 16),
-                      ),
-                      const SizedBox(height: 4),
-                      Text('${q['votes']}', style: TextStyle(color: q['voted'] ? kTeal : kMuted, fontSize: 10, fontWeight: FontWeight.w900)),
-                    ],
+        // Add Ask Question text field here
+        const SizedBox(height: 24),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          decoration: BoxDecoration(
+            color: kCard,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: kBorder),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _questionController,
+                  style: const TextStyle(color: kCharcoal, fontSize: 13),
+                  decoration: const InputDecoration(
+                    hintText: 'Add a question for discussion...',
+                    hintStyle: TextStyle(color: kMuted),
+                    border: InputBorder.none,
                   ),
+                  onSubmitted: (val) => _submitQuestion(),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(q['text'], style: const TextStyle(color: kCharcoal, fontSize: 12, height: 1.3)),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Container(
-                            width: 16, height: 16,
-                            decoration: const BoxDecoration(color: kTealLight, shape: BoxShape.circle),
-                            alignment: Alignment.center,
-                            child: Text(q['avatar'], style: const TextStyle(color: kTeal, fontSize: 8, fontWeight: FontWeight.w900)),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(q['author'], style: const TextStyle(color: kMuted, fontSize: 10)),
-                          if (idx == 0) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(color: kTeal.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                              child: const Text('Top', style: TextStyle(color: kTeal, fontSize: 9, fontWeight: FontWeight.bold)),
-                            )
-                          ]
-                        ],
-                      )
-                    ],
-                  ),
-                )
-              ],
-            ),
-          );
-        }).toList(),
+              ),
+              IconButton(
+                icon: const Icon(Icons.send, color: kTeal, size: 20),
+                onPressed: _submitQuestion,
+              )
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
       ],
     );
   }
 
+  void _submitQuestion() {
+    final text = _questionController.text.trim();
+    if (text.isEmpty) return;
+    
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      final hasAsked = _questions.any((q) => q['uid'] == user.uid || (q['uid'] == null && q['author'] == user.displayName));
+      if (hasAsked) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You can only ask one question per meeting.')));
+        return;
+      }
+    }
+    
+    FirebaseService().askQuestion(text);
+    _questionController.clear();
+    FocusScope.of(context).unfocus();
+  }
+
   Widget _buildPast() {
+    if (_pastMeetings.isEmpty) {
+      return const Center(
+        child: Text('No past meetings yet.', style: TextStyle(color: kMuted, fontSize: 16, fontWeight: FontWeight.w500)),
+      );
+    }
+
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -385,37 +485,49 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
             border: Border.all(color: kBorder),
           ),
           child: Column(
-            children: [
-              _pastMeeting('Ch 1–3', 'Mar 15, 2025', true),
-              const Divider(height: 1, color: kBorder),
-              _pastMeeting('Ch 4–6 preview', 'Feb 28, 2025', true),
-              const Divider(height: 1, color: kBorder),
-              _pastMeeting('Intro session', 'Feb 14, 2025', false),
-            ],
+            children: _pastMeetings.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final m = entry.value;
+              return Column(
+                children: [
+                  _pastMeeting(m['id'] ?? '', m['title'] ?? '', m['date'] ?? '', m['hasNotes'] ?? false),
+                  if (idx < _pastMeetings.length - 1)
+                    const Divider(height: 1, color: kBorder),
+                ],
+              );
+            }).toList(),
           ),
         )
       ],
     );
   }
 
-  Widget _pastMeeting(String title, String date, bool hasNotes) {
+  Widget _pastMeeting(String id, String title, String date, bool hasNotes) {
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: const TextStyle(color: kCharcoal, fontSize: 13, fontWeight: FontWeight.w600)),
-              Text(date, style: const TextStyle(color: kMuted, fontSize: 11)),
-            ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(color: kCharcoal, fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(date, style: const TextStyle(color: kMuted, fontSize: 11)),
+              ],
+            ),
           ),
           if (hasNotes)
             Container(
+              margin: const EdgeInsets.only(right: 8),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(color: kTealLight, borderRadius: BorderRadius.circular(8)),
               child: const Text('Notes', style: TextStyle(color: kTeal, fontSize: 10, fontWeight: FontWeight.w500)),
+            ),
+          if ((FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase().contains('menasaad'))
+            GestureDetector(
+              onTap: () => FirebaseService().deletePastMeeting(id),
+              child: const Icon(Icons.delete_outline, color: Colors.red, size: 18),
             )
         ],
       ),
