@@ -4,6 +4,7 @@ import 'main_screen.dart' show kTeal, kTealLight, kCream, kCharcoal, kCharcoalSo
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firebase_service.dart';
 import '../data/chapters_data.dart';
+import 'quiz_screen.dart';
 
 class ChapterScreen extends StatefulWidget {
   final int? chapterNum;
@@ -283,21 +284,14 @@ class _ChapterScreenState extends State<ChapterScreen> {
                 children: [
                   GestureDetector(
                     onTap: (progress == 1.0 && !isCompleted) ? () {
-                      showDialog(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('Google Forms Quiz'),
-                          content: const Text('Simulating taking the quiz on Google Forms...'),
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                _showQuizResultPopup(chapterNum);
-                              },
-                              child: const Text('I Finished the Quiz'),
-                            ),
-                          ],
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => QuizScreen(
+                            chapterNum: chapterNum,
+                            onFinished: widget.onBack,
+                            onMilestone: widget.onMilestone,
+                          ),
                         ),
                       );
                     } : null,

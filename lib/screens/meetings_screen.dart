@@ -156,6 +156,7 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (ctx) {
         return Container(
           padding: const EdgeInsets.all(24),
@@ -168,8 +169,7 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                children: [
+                Row(children: [
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(color: kTealLight, borderRadius: BorderRadius.circular(8)),
@@ -177,47 +177,162 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
                   ),
                   const SizedBox(width: 12),
                   const Text('Admin Dashboard', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: kCharcoal)),
-                ],
-              ),
-              const SizedBox(height: 24),
-              
-              // Archive Meeting
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.archive, color: kCharcoal),
-                title: const Text('End & Archive Meeting', style: TextStyle(fontWeight: FontWeight.bold, color: kCharcoal)),
-                subtitle: const Text('Moves to past and clears current', style: TextStyle(color: kMuted)),
-                trailing: const Icon(Icons.chevron_right, color: kMuted),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  if (_meetingTitle.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No active meeting to archive.')));
-                    return;
-                  }
-                  await FirebaseService().archiveMeeting(_meetingTitle, _schedule, _questions);
-                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Meeting Archived!')));
-                },
-              ),
-              const Divider(color: kBorder),
-              
-              // Reset Data
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.delete_forever, color: Colors.red),
-                title: const Text('Reset All Milestones', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
-                subtitle: const Text('Wipes progress for all accounts (Debug)', style: TextStyle(color: kMuted)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  FirebaseService().clearMilestonesForTesting();
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Milestones Cleared for all users!')));
-                },
-              ),
-              const SizedBox(height: 16),
-            ],
+                ]),
+                const SizedBox(height: 24),
+
+                // Schedule Meeting
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.calendar_today, color: kTeal),
+                  title: const Text('Schedule Meeting', style: TextStyle(fontWeight: FontWeight.bold, color: kCharcoal)),
+                  subtitle: const Text('Set title, date and time for next meeting', style: TextStyle(color: kMuted)),
+                  trailing: const Icon(Icons.chevron_right, color: kMuted),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showScheduleDialog(context);
+                  },
+                ),
+                const Divider(color: kBorder),
+
+                // Archive Meeting
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.archive, color: kCharcoal),
+                  title: const Text('End & Archive Meeting', style: TextStyle(fontWeight: FontWeight.bold, color: kCharcoal)),
+                  subtitle: const Text('Moves to past and clears current', style: TextStyle(color: kMuted)),
+                  trailing: const Icon(Icons.chevron_right, color: kMuted),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    if (_meetingTitle.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No active meeting to archive.')));
+                      return;
+                    }
+                    await FirebaseService().archiveMeeting(_meetingTitle, _schedule, _questions);
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Meeting Archived!')));
+                  },
+                ),
+                const Divider(color: kBorder),
+
+                // Reset Data
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.delete_forever, color: Colors.red),
+                  title: const Text('Reset All Milestones', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                  subtitle: const Text('Wipes all progress, meetings & questions', style: TextStyle(color: kMuted)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    FirebaseService().clearMilestonesForTesting();
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Full reset complete!')));
+                  },
+                ),
+                const SizedBox(height: 16),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+
+  void _showScheduleDialog(BuildContext context) {
+    final titleController = TextEditingController(text: _meetingTitle.isNotEmpty ? _meetingTitle : '');
+    String selectedSchedule = '';
+    int selectedTimestamp = 0;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: kCard,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Schedule Meeting', style: TextStyle(color: kCharcoal, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Title field
+              const Text('Meeting Title', style: TextStyle(color: kMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: titleController,
+                style: const TextStyle(color: kCharcoal, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: 'e.g. Chapter 1-3 Discussion',
+                  hintStyle: const TextStyle(color: kMuted),
+                  filled: true,
+                  fillColor: kCream,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kBorder)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kBorder)),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Date & time picker
+              const Text('Date & Time', style: TextStyle(color: kMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              GestureDetector(
+                onTap: () async {
+                  final d = await showDatePicker(
+                    context: ctx,
+                    initialDate: DateTime.now().add(const Duration(days: 1)),
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (d == null) return;
+                  if (!ctx.mounted) return;
+                  final t = await showTimePicker(context: ctx, initialTime: const TimeOfDay(hour: 19, minute: 0));
+                  if (t == null) return;
+                  setDialogState(() {
+                    selectedSchedule = '${d.day}/${d.month}/${d.year} · ${t.format(ctx)}';
+                    selectedTimestamp = DateTime(d.year, d.month, d.day, t.hour, t.minute).millisecondsSinceEpoch;
+                  });
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: selectedSchedule.isEmpty ? kCream : kTealLight,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: selectedSchedule.isEmpty ? kBorder : kTeal),
+                  ),
+                  child: Row(children: [
+                    Icon(Icons.calendar_month, size: 18, color: selectedSchedule.isEmpty ? kMuted : kTeal),
+                    const SizedBox(width: 10),
+                    Text(
+                      selectedSchedule.isEmpty ? 'Tap to pick date & time' : selectedSchedule,
+                      style: TextStyle(color: selectedSchedule.isEmpty ? kMuted : kTeal, fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ]),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel', style: TextStyle(color: kMuted)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: kTeal, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+              onPressed: () {
+                final title = titleController.text.trim();
+                if (title.isEmpty || selectedSchedule.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill in title and pick a date.')));
+                  return;
+                }
+                FirebaseService().updateMeetingConfig(title, selectedSchedule, false, timestamp: selectedTimestamp);
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text('✅ Meeting "$title" scheduled for $selectedSchedule'),
+                  backgroundColor: kTeal,
+                ));
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

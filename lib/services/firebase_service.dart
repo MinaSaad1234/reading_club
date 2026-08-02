@@ -167,14 +167,8 @@ class FirebaseService {
     }
   }
 
-  Future<bool> completeChapterAndQuiz(String userId, int chapterNum) async {
-    // Determine points based on day of week
-    // Saturday = 6 (in Dart DateTime, Monday=1, Sunday=7, Saturday=6)
-    int weekday = DateTime.now().weekday;
-    int points = 50;
-    if (weekday == 6) points = 100; // Saturday
-    else if (weekday == 7) points = 80; // Sunday
-    else if (weekday == 1) points = 60; // Monday
+  Future<bool> completeChapterAndQuiz(String userId, int chapterNum, {int xpPoints = 50}) async {
+    final int points = xpPoints;
 
     // Update user stats
     final docRef = _db.collection('users').doc(userId);
@@ -368,18 +362,28 @@ class FirebaseService {
         'xp': 0,
         'attendedMeetings': [],
       });
+
+      // Delete all current exercises and reset to chapter 1
+      final exercises = await doc.reference.collection('exercises').get();
+      for (var ex in exercises.docs) {
+        await ex.reference.delete();
+      }
+      await _setExercisesForChapter(doc.id, 1);
     }
 
-    // Also clear all discussion questions
+    // Clear all discussion questions
     final questions = await _db.collection('questions').get();
     for (var doc in questions.docs) {
       await doc.reference.delete();
     }
-    
+
     // Clear past meetings
     final past = await _db.collection('past_meetings').get();
     for (var doc in past.docs) {
       await doc.reference.delete();
     }
+
+    // Clear active meeting config
+    await updateMeetingConfig('', '', false);
   }
 }

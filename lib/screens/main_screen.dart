@@ -9,6 +9,7 @@ import 'profile_screen.dart';
 import 'chapter_screen.dart';
 import 'milestone_screen.dart';
 import '../data/chapters_data.dart';
+import '../data/chapter_schedule.dart';
 
 const Color kTeal = Color(0xFF1A6B58);
 const Color kTealLight = Color(0xFFE6F5F1);
@@ -348,11 +349,12 @@ class RoadmapTab extends StatelessWidget {
   Widget _buildChapterNode(BuildContext context, int chapterNum, int currentChapter, bool isCompleted, void Function(int) onChapterTap) {
     bool isDone = chapterNum < currentChapter;
     bool isCurrent = chapterNum == currentChapter;
-    bool isLocked = chapterNum > currentChapter;
+    // Locked if: not yet completed AND (user hasn't reached it yet OR its Saturday hasn't arrived)
+    bool isDateLocked = !ChapterSchedule.isOpen(chapterNum);
+    bool isLocked = (chapterNum > currentChapter) || isDateLocked;
     bool isMilestone = chapterNum % 3 == 0;
 
     String title = headFirstJavaChapters[chapterNum - 1].title;
-
 
     Color nodeBg = const Color(0xFFEDE9E2);
     Color nodeBorder = kBorder;
@@ -362,7 +364,7 @@ class RoadmapTab extends StatelessWidget {
       nodeBg = kTeal;
       nodeBorder = kTeal;
       nodeContent = const Icon(Icons.check, color: Colors.white, size: 18);
-    } else if (isCurrent) {
+    } else if (isCurrent && !isDateLocked) {
       nodeBg = kCard;
       nodeBorder = kTeal;
       nodeContent = Text('$chapterNum', style: const TextStyle(color: kTeal, fontSize: 14, fontWeight: FontWeight.w900));
@@ -410,7 +412,7 @@ class RoadmapTab extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            Text('CH $chapterNum', style: TextStyle(color: isDone || isCurrent ? kTeal : kMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                            Text('CH $chapterNum', style: TextStyle(color: isDone || (isCurrent && !isDateLocked) ? kTeal : kMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
                             if (isMilestone && !isDone && !isCurrent) ...[
                               const SizedBox(width: 4),
                               const Icon(Icons.star, color: kAmber, size: 12),
@@ -426,16 +428,17 @@ class RoadmapTab extends StatelessWidget {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        if (isDone || isCurrent || (isMilestone && (isDone || isCurrent))) ...[
+                        if (isDone || (isCurrent && !isDateLocked) || isDateLocked) ...[
                           const SizedBox(height: 8),
                           Wrap(
                             spacing: 6,
                             runSpacing: 6,
                             children: [
                               if (isDone) _buildTag('Complete', kTealLight, kTeal, Icons.check),
-                              if (isCurrent) _buildTag('In progress', kTeal.withOpacity(0.08), kTeal, Icons.play_arrow, border: kTeal.withOpacity(0.27)),
-                              if (isMilestone && (isDone || isCurrent)) 
+                              if (isCurrent && !isDateLocked) _buildTag('In progress', kTeal.withOpacity(0.08), kTeal, Icons.play_arrow, border: kTeal.withOpacity(0.27)),
+                              if (isMilestone && (isDone || (isCurrent && !isDateLocked)))
                                 _buildTag('Milestone', kAmberLight, kAmber, Icons.star),
+                              if (isDateLocked) _buildTag(ChapterSchedule.openDateLabel(chapterNum), const Color(0xFFF3F0FF), kPurple, Icons.lock_clock),
                             ],
                           ),
                         ]
