@@ -7,50 +7,67 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-14  # Use macos-14 (Sonoma) with Xcode 15+
+    runs-on: macos-14
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Select Xcode version
+      - name: Select Xcode 15.4
         run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
 
-      - name: Set up Flutter
+      # ── Cache Flutter SDK ──────────────────────────────────────────────
+      - name: Set up Flutter (with cache)
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.3'
           channel: 'stable'
-          cache: true
+          cache: true   # caches the Flutter SDK between runs
+
+      # ── Cache pub packages ─────────────────────────────────────────────
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-
 
       - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Set up CocoaPods
-        run: |
-          sudo gem install cocoapods --no-document
-          pod --version
+      # ── Cache CocoaPods (the big one — Firebase pods are ~1 GB) ────────
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        id: pods-cache
+        with:
+          path: |
+            ios/Pods
+            ios/.symlinks
+            ~/.cocoapods
+          key: pods-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: pods-
 
-      - name: Install iOS pods
+      - name: Install CocoaPods
+        if: steps.pods-cache.outputs.cache-hit != 'true'
         run: |
           cd ios
           pod install --repo-update
         env:
           LANG: en_US.UTF-8
 
+      # ── Build ──────────────────────────────────────────────────────────
       - name: Build iOS (no code signing)
-        run: |
-          flutter build ios --release --no-codesign --verbose
+        run: flutter build ios --release --no-codesign
         env:
           LANG: en_US.UTF-8
 
+      # ── Package ────────────────────────────────────────────────────────
       - name: Package as IPA (unsigned)
         run: |
           mkdir -p build/ios/iphoneos/Payload
           cp -r build/ios/iphoneos/Runner.app build/ios/iphoneos/Payload/
           cd build/ios/iphoneos
           zip -r app-unsigned.ipa Payload
-          echo "IPA created successfully"
           ls -lh app-unsigned.ipa
 
       - name: Upload IPA
