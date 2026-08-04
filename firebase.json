@@ -1,10 +1,13 @@
 {
-  "emulators": {"firestore": {"port": 8080, "host": "0.0.0.0"}, "ui": {"enabled": false}, "singleProjectMode": true},
-  "flutter": {"platforms": {"android": {"default": {"projectId": "reading-club-79239", "appId": "1:17733804206:android:71485150326d2914b30d3f", "fileOutput": "android/app/google-services.json"}}, "dart": {"lib/firebase_options.dart": {"projectId": "reading-club-79239", "configurations": {"android": "1:17733804206:android:71485150326d2914b30d3f", "ios": "1:17733804206:ios:c69e3c000a14e154b30d3f", "macos": "1:17733804206:ios:c69e3c000a14e154b30d3f", "web": "1:17733804206:web:77d06ebc02ca361eb30d3f", "windows": "1:17733804206:web:d854e4faca1446a3b30d3f"}}}}},
+  "emulators": {
+    "firestore": { "port": 8080, "host": "0.0.0.0" },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  },
   "hosting": {
     "site": "reading-club-79239",
     "public": "build/web",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-    "rewrites": [{"source": "**", "destination": "/index.html"}]
+    "rewrites": [{ "source": "**", "destination": "/index.html" }]
   }
 }
