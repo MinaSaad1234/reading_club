@@ -1,0 +1,40 @@
+workflows:
+  ios-release:
+    name: iOS Release Build
+    max_build_duration: 60
+    instance_type: mac_mini_m2  # Apple Silicon — much faster than GitHub Actions
+
+    environment:
+      flutter: 3.24.3
+      xcode: latest
+      cocoapods: default
+
+    cache:
+      cache_paths:
+        - ~/.pub-cache
+        - ios/Pods
+
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+
+      - name: Install pods
+        script: |
+          cd ios
+          pod install
+        working_directory: $CM_BUILD_DIR
+
+      - name: Build iOS (unsigned)
+        script: |
+          flutter build ios --release --no-codesign
+
+      - name: Package IPA (unsigned)
+        script: |
+          cd build/ios/iphoneos
+          mkdir -p Payload
+          cp -r Runner.app Payload/
+          zip -r app-unsigned.ipa Payload
+
+    artifacts:
+      - build/ios/iphoneos/app-unsigned.ipa
+      - flutter_drive.log
