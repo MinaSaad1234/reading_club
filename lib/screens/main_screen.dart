@@ -354,9 +354,11 @@ class RoadmapTab extends StatelessWidget {
     } else {
       int chapterNum = cycle * 3 + mod + 1;
       bool isCompleted = chapterNum < currentChapter;
-      // Chapters 4, 7, 10... require the preceding meeting to be attended
-      bool meetingRequired = chapterNum > 1 && chapterNum % 3 == 1;
-      int requiredMeetingAfter = chapterNum - 1; // e.g. ch4 needs meeting-3
+
+      // ALL chapters after a meeting require it to be attended.
+      // Formula: ch 4–6 need meeting-3, ch 7–9 need meeting-6, ch 10–12 need meeting-9, etc.
+      bool meetingRequired = chapterNum > 3;
+      int requiredMeetingAfter = ((chapterNum - 1) ~/ 3) * 3; // e.g. ch4→3, ch5→3, ch6→3, ch7→6
       bool meetingUnlocked = !meetingRequired ||
           attendedMeetings.contains('meeting-$requiredMeetingAfter') ||
           pastMeetings.any((m) => m['title'] == 'Chapters ${requiredMeetingAfter - 2}\u2013$requiredMeetingAfter Deep Dive');
