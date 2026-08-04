@@ -103,5 +103,26 @@
   </script>
 
   <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // Hide the loading overlay once Flutter has rendered its first frame.
+    function hideLoading() {
+      var el = document.getElementById('loading');
+      if (el) el.style.display = 'none';
+    }
+
+    window.addEventListener('flutter-first-frame', hideLoading);
+
+    // Safety fallback: if the app never starts, show an error instead of spinning forever.
+    window.setTimeout(function () {
+      var el = document.getElementById('loading');
+      if (el && el.style.display !== 'none') {
+        var err = el.querySelector('.error');
+        if (err) {
+          err.style.display = 'block';
+          err.textContent = 'The app took too long to load. Please check your internet connection and refresh.';
+        }
+      }
+    }, 30000);
+  </script>
 </body>
 </html>
