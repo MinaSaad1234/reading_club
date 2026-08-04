@@ -345,20 +345,22 @@ class RoadmapTab extends StatelessWidget {
   }
 
   Widget _buildTimelineItem(BuildContext context, int index, int currentChapter, List<Map<String, dynamic>> pastMeetings, List<String> attendedMeetings) {
-    // Map index to roadmap item (interleaving chapters and meetings)
-    // Chapters: 1, 2, 3, Meeting(3), 4, 5, 6, Meeting(6)...
-    
-    // Convert flat index back to logic:
-    // Every 4 items is: Ch(1), Ch(2), Ch(3), Meeting
-    int cycle = index ~/ 4; // 0, 1, 2...
-    int mod = index % 4; // 0, 1, 2, 3(meeting)
+    // Every 4 items is: Ch(N), Ch(N+1), Ch(N+2), Meeting(after N+2)
+    int cycle = index ~/ 4;
+    int mod = index % 4;
 
     if (mod == 3) {
       return _buildMeetingNode(context, cycle * 3 + 3, currentChapter, pastMeetings, attendedMeetings);
     } else {
       int chapterNum = cycle * 3 + mod + 1;
       bool isCompleted = chapterNum < currentChapter;
-      return _buildChapterNode(context, chapterNum, currentChapter, isCompleted, onChapterTap);
+      // Chapters 4, 7, 10... require the preceding meeting to be attended
+      bool meetingRequired = chapterNum > 1 && chapterNum % 3 == 1;
+      int requiredMeetingAfter = chapterNum - 1; // e.g. ch4 needs meeting-3
+      bool meetingUnlocked = !meetingRequired ||
+          attendedMeetings.contains('meeting-$requiredMeetingAfter') ||
+          pastMeetings.any((m) => m['title'] == 'Chapters ${requiredMeetingAfter - 2}\u2013$requiredMeetingAfter Deep Dive');
+      return _buildChapterNode(context, chapterNum, currentChapter, isCompleted, onChapterTap, meetingUnlocked: meetingUnlocked);
     }
   }
 
@@ -444,12 +446,16 @@ class RoadmapTab extends StatelessWidget {
     );
   }
 
-  Widget _buildChapterNode(BuildContext context, int chapterNum, int currentChapter, bool isCompleted, void Function(int) onChapterTap) {
+  Widget _buildChapterNode(BuildContext context, int chapterNum, int currentChapter, bool isCompleted, void Function(int) onChapterTap, {bool meetingUnlocked = true}) {
     bool isDone = chapterNum < currentChapter;
     bool isCurrent = chapterNum == currentChapter;
-    // Locked if: not yet completed AND (user hasn't reached it yet OR its Saturday hasn't arrived)
-    bool isDateLocked = !ChapterSchedule.isOpen(chapterNum);
-    bool isLocked = (chapterNum > currentChapter) || isDateLocked;
+    // Date-locked: its Saturday hasn't arrived yet AND it hasn't been passed sequentially
+    bool isDateLocked = !ChapterSchedule.isOpen(chapterNum) && chapterNum > currentChapter;
+    // Sequential lock: user hasn't completed the previous chapter yet
+    bool isSequentialLocked = chapterNum > currentChapter;
+    // Meeting gate: the chapter right after each meeting requires attendance
+    bool isMeetingLocked = !meetingUnlocked && isSequentialLocked;
+    bool isLocked = isSequentialLocked || isDateLocked || isMeetingLocked;
     bool isMilestone = chapterNum % 3 == 0;
 
     String title = headFirstJavaChapters[chapterNum - 1].title;
@@ -462,7 +468,7 @@ class RoadmapTab extends StatelessWidget {
       nodeBg = kTeal;
       nodeBorder = kTeal;
       nodeContent = const Icon(Icons.check, color: Colors.white, size: 18);
-    } else if (isCurrent && !isDateLocked) {
+    } else if (isCurrent && !isLocked) {
       nodeBg = kCard;
       nodeBorder = kTeal;
       nodeContent = Text('$chapterNum', style: const TextStyle(color: kTeal, fontSize: 14, fontWeight: FontWeight.w900));
@@ -510,7 +516,7 @@ class RoadmapTab extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            Text('CH $chapterNum', style: TextStyle(color: isDone || (isCurrent && !isDateLocked) ? kTeal : kMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                            Text('CH $chapterNum', style: TextStyle(color: isDone || (isCurrent && !isLocked) ? kTeal : kMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
                             if (isMilestone && !isDone && !isCurrent) ...[
                               const SizedBox(width: 4),
                               const Icon(Icons.star, color: kAmber, size: 12),
@@ -526,17 +532,18 @@ class RoadmapTab extends StatelessWidget {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        if (isDone || (isCurrent && !isDateLocked) || isDateLocked) ...[
+                        if (isDone || (isCurrent && !isLocked) || isDateLocked || isMeetingLocked) ...[
                           const SizedBox(height: 8),
                           Wrap(
                             spacing: 6,
                             runSpacing: 6,
                             children: [
                               if (isDone) _buildTag('Complete', kTealLight, kTeal, Icons.check),
-                              if (isCurrent && !isDateLocked) _buildTag('In progress', kTeal.withOpacity(0.08), kTeal, Icons.play_arrow, border: kTeal.withOpacity(0.27)),
-                              if (isMilestone && (isDone || (isCurrent && !isDateLocked)))
+                              if (isCurrent && !isLocked) _buildTag('In progress', kTeal.withOpacity(0.08), kTeal, Icons.play_arrow, border: kTeal.withOpacity(0.27)),
+                              if (isMilestone && (isDone || (isCurrent && !isLocked)))
                                 _buildTag('Milestone', kAmberLight, kAmber, Icons.star),
-                              if (isDateLocked) _buildTag(ChapterSchedule.openDateLabel(chapterNum), const Color(0xFFF3F0FF), kPurple, Icons.lock_clock),
+                              if (isDateLocked && !isMeetingLocked) _buildTag(ChapterSchedule.openDateLabel(chapterNum), const Color(0xFFF3F0FF), kPurple, Icons.lock_clock),
+                              if (isMeetingLocked) _buildTag('Attend meeting first', const Color(0xFFF3F0FF), kPurple, Icons.people),
                             ],
                           ),
                         ]

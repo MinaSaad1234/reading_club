@@ -33,13 +33,16 @@ class ChapterSchedule {
   }
 
   /// XP earned for completing [chapterNum] right now.
+  /// Returns 100 on the chapter's opening Saturday, 80 on Sunday, 60 on Monday,
+  /// and 50 on any later day — even if this is a different chapter's window.
   static int earnedXP(int chapterNum, {DateTime? now}) {
     final d = _day(now ?? DateTime.now());
     final daysDiff = d.difference(openDate(chapterNum)).inDays;
+    if (daysDiff < 0) return 50;  // shouldn't happen, but safe default
     if (daysDiff == 0) return 100; // Saturday (opening day)
     if (daysDiff == 1) return 80;  // Sunday
     if (daysDiff == 2) return 60;  // Monday
-    return 50;                      // any other day
+    return 50;                      // any other day (late joiner or lazy)
   }
 
   static const List<String> _months = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -226,8 +226,8 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
                     showDialog<void>(
                       context: context,
                       builder: (dialogCtx) => AlertDialog(
-                        title: const Text('Delete all milestones?', style: TextStyle(fontWeight: FontWeight.bold)),
-                        content: const Text('This wipes all progress, meetings & questions. This cannot be undone.'),
+                        title: const Text('Delete all milestones?', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                        content: const Text('This wipes all progress, meetings & questions. This cannot be undone.', style: TextStyle(color: Colors.white)),
                         actions: [
                           TextButton(
                             onPressed: () => Navigator.pop(dialogCtx),

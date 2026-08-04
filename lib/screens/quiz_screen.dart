@@ -24,6 +24,10 @@ class _QuizScreenState extends State<QuizScreen> with TickerProviderStateMixin {
   int _correctCount = 0;
   bool _finished = false;
 
+  static final Map<int, int> _savedIndex = {};
+  static final Map<int, Map<int, int>> _savedAnswers = {};
+  static final Map<int, int> _savedCorrect = {};
+
   late AnimationController _slideController;
   late Animation<Offset> _slideAnimation;
   late AnimationController _fadeController;
@@ -33,6 +37,11 @@ class _QuizScreenState extends State<QuizScreen> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _questions = (chapterQuizzes[widget.chapterNum] ?? []).toList();
+    _currentIndex = _savedIndex[widget.chapterNum] ?? 0;
+    _correctCount = _savedCorrect[widget.chapterNum] ?? 0;
+    final saved = _savedAnswers[widget.chapterNum] ?? {};
+    _selectedOption = saved[_currentIndex];
+    _answered = _selectedOption != null;
     _slideController = AnimationController(vsync: this, duration: const Duration(milliseconds: 350));
     _slideAnimation = Tween<Offset>(begin: const Offset(1.0, 0), end: Offset.zero)
         .animate(CurvedAnimation(parent: _slideController, curve: Curves.easeOut));
@@ -40,6 +49,20 @@ class _QuizScreenState extends State<QuizScreen> with TickerProviderStateMixin {
     _fadeAnimation = CurvedAnimation(parent: _fadeController, curve: Curves.easeIn);
     _slideController.forward();
     _fadeController.forward();
+  }
+
+  void _save() {
+    _savedIndex[widget.chapterNum] = _currentIndex;
+    _savedCorrect[widget.chapterNum] = _correctCount;
+    if (_selectedOption != null) {
+      _savedAnswers.putIfAbsent(widget.chapterNum, () => {})[_currentIndex] = _selectedOption!;
+    }
+  }
+
+  void _clearSaved() {
+    _savedIndex.remove(widget.chapterNum);
+    _savedAnswers.remove(widget.chapterNum);
+    _savedCorrect.remove(widget.chapterNum);
   }
 
   @override
@@ -56,6 +79,7 @@ class _QuizScreenState extends State<QuizScreen> with TickerProviderStateMixin {
       _answered = true;
       if (index == _questions[_currentIndex].correctIndex) _correctCount++;
     });
+    _save();
   }
 
   void _next() {
@@ -67,9 +91,11 @@ class _QuizScreenState extends State<QuizScreen> with TickerProviderStateMixin {
         _selectedOption = null;
         _answered = false;
       });
+      _save();
       _slideController.forward();
       _fadeController.forward();
     } else {
+      _clearSaved();
       setState(() => _finished = true);
       _onFinish();
     }

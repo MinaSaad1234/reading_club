@@ -52,6 +52,9 @@ class NotificationService {
   /// Set by the app to navigate when a notification is tapped.
   void Function(String? payload)? onNotificationTap;
 
+  /// Set by the app to show an in-app banner while the app is open.
+  void Function(String title, String body, {String? route})? onInAppBanner;
+
   int _nextId() => _autoId++;
 
   /// Initializes the plugin only (used in the background FCM isolate).
@@ -153,6 +156,15 @@ class NotificationService {
   Future<void> showLocal(String title, String body, {String? route}) async {
     final channel = _channelFor(route);
     await _plugin.show(_nextId(), title, body, _details(channel), payload: route);
+    _showInApp(title, body, route: route);
+  }
+
+  void _showInApp(String title, String body, {String? route}) {
+    try {
+      onInAppBanner?.call(title, body, route: route);
+    } catch (_) {
+      // Banner UI is best-effort; never break notification delivery.
+    }
   }
 
   AndroidNotificationChannel _channelFor(String? route) {

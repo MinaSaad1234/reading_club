@@ -13,6 +13,7 @@ import 'screens/meetings_screen.dart';
 import 'firebase_options.dart';
 import 'services/firebase_service.dart';
 import 'services/notification_service.dart';
+import 'widgets/app_banner.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -34,6 +35,15 @@ void main() async {
       final num = int.tryParse(payload.substring('chapter:'.length)) ?? 1;
       nav.push(MaterialPageRoute(builder: (_) => ChapterScreen(chapterNum: num)));
     }
+  };
+
+  NotificationService().onInAppBanner = (title, body, {route}) {
+    final overlay = appNavigatorKey.currentState?.overlay;
+    if (overlay == null) return;
+    IconData icon = Icons.notifications_active_outlined;
+    if (route == 'meetings') icon = Icons.event_outlined;
+    if (route != null && route.startsWith('chapter:')) icon = Icons.menu_book_outlined;
+    showAppBanner(overlay, title, body, route: route, icon: icon);
   };
 
   final prefs = await SharedPreferences.getInstance();

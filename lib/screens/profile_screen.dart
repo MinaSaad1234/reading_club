@@ -536,20 +536,19 @@ class _RankingTabState extends State<RankingTab> {
         ),
         const SizedBox(height: 16),
 
-        // Leaderboard Rows
+        // Leaderboard Cards
         if (safeLeaders.length > 3)
-          Container(
-            decoration: BoxDecoration(
-              color: kCard,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: kBorder),
-            ),
-            child: Column(
-              children: safeLeaders.sublist(3).map((u) {
+          Column(
+            children: safeLeaders.sublist(3).map((u) {
               bool isMe = u['me'] == true;
               double pct = maxXp > 0 ? ((u['xp'] ?? 0) as int) / maxXp : 0.0;
               return Container(
-                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: u['rank'] == 7 ? Colors.transparent : kBorder))),
+                margin: EdgeInsets.only(bottom: u['rank'] == safeLeaders.length ? 0 : 10),
+                decoration: BoxDecoration(
+                  color: kCard,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: isMe ? kTeal : kBorder),
+                ),
                 child: Stack(
                   children: [
                     // XP Strip
@@ -635,7 +634,6 @@ class _RankingTabState extends State<RankingTab> {
               );
             }).toList(),
           ),
-        ),
       ],
     );
   }
