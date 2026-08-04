@@ -7,14 +7,27 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-15  # Xcode 16 required for Firebase 12.x (Swift 6 'sending' keyword)
+    runs-on: macos-15  # Xcode 16 required for Firebase 12.x (Swift 6)
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Select Xcode 16 (latest)
-        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer || sudo xcode-select -s $(ls -d /Applications/Xcode_16*.app | tail -1)/Contents/Developer
+      - name: Show available Xcode & iOS platforms
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          xcrun simctl list runtimes | grep iOS || true
+
+      - name: Install iOS 18.0 platform (needed by ibtool for storyboard compilation)
+        run: |
+          # Download iOS platform if iOS 18.0 is not available
+          if ! xcrun simctl list runtimes | grep -q "iOS 18.0"; then
+            echo "iOS 18.0 not found, downloading..."
+            xcodebuild -downloadPlatform iOS
+          else
+            echo "iOS 18.0 already available"
+          fi
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -41,8 +54,8 @@ jobs:
             ios/Pods
             ios/.symlinks
             ~/.cocoapods
-          key: pods-${{ hashFiles('ios/Podfile.lock') }}
-          restore-keys: pods-
+          key: pods-v2-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: pods-v2-
 
       - name: Install CocoaPods
         if: steps.pods-cache.outputs.cache-hit != 'true'
@@ -52,17 +65,13 @@ jobs:
         env:
           LANG: en_US.UTF-8
 
-      # Disable code signing entirely at the Xcode project level
       - name: Disable code signing in Xcode project
         run: |
-          cd ios
-          # Patch project.pbxproj to disable signing
-          sed -i '' 's/DEVELOPMENT_TEAM = [^;]*;/DEVELOPMENT_TEAM = "";/g' Runner.xcodeproj/project.pbxproj
-          sed -i '' 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual;/g' Runner.xcodeproj/project.pbxproj
-          # Set deployment target just to be safe
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*/IPHONEOS_DEPLOYMENT_TARGET = 15.0/g' Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/DEVELOPMENT_TEAM = [^;]*;/DEVELOPMENT_TEAM = "";/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual;/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*/IPHONEOS_DEPLOYMENT_TARGET = 15.0/g' ios/Runner.xcodeproj/project.pbxproj
 
-      - name: Build iOS with xcodebuild (fully unsigned)
+      - name: Build iOS (unsigned)
         run: |
           flutter build ios --release --no-codesign \
             --build-name=1.0.0 --build-number=1
