@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -141,20 +142,28 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   Future<void> _signInWithGoogle() async {
     setState(() => isLoading = true);
     try {
-      await GoogleSignIn().signOut(); // Force account picker every time
-      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
-      if (googleUser != null) {
+      UserCredential cred;
+      if (kIsWeb) {
+        final googleProvider = GoogleAuthProvider();
+        cred = await FirebaseAuth.instance.signInWithPopup(googleProvider);
+      } else {
+        await GoogleSignIn().signOut();
+        final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
+        if (googleUser == null) {
+          if (mounted) setState(() => isLoading = false);
+          return;
+        }
         final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
         final AuthCredential credential = GoogleAuthProvider.credential(
           accessToken: googleAuth.accessToken,
           idToken: googleAuth.idToken,
         );
-        UserCredential cred = await FirebaseAuth.instance.signInWithCredential(credential);
-        if (cred.user != null) {
-          FirebaseService().createUserDocument(cred.user!.uid, cred.user!.displayName ?? '');
-        }
-        if (mounted) Navigator.pushReplacementNamed(context, '/main');
+        cred = await FirebaseAuth.instance.signInWithCredential(credential);
       }
+      if (cred.user != null) {
+        FirebaseService().createUserDocument(cred.user!.uid, cred.user!.displayName ?? '');
+      }
+      if (mounted) Navigator.pushReplacementNamed(context, '/main');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
