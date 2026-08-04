@@ -19,14 +19,17 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes | grep iOS || true
 
-      - name: Install iOS 18.0 platform (needed by ibtool for storyboard compilation)
+      - name: Fix iOS 18.0 platform (symlink 18.2 → 18.0 for ibtool)
         run: |
-          # Download iOS platform if iOS 18.0 is not available
-          if ! xcrun simctl list runtimes | grep -q "iOS 18.0"; then
-            echo "iOS 18.0 not found, downloading..."
-            xcodebuild -downloadPlatform iOS
+          RUNTIMES_PATH="/Library/Developer/CoreSimulator/Profiles/Runtimes"
+          IOS182="$RUNTIMES_PATH/iOS 18.2.simruntime"
+          IOS180="$RUNTIMES_PATH/iOS 18.0.simruntime"
+          if [ -d "$IOS182" ] && [ ! -e "$IOS180" ]; then
+            echo "Creating iOS 18.0 symlink → 18.2"
+            sudo ln -s "$IOS182" "$IOS180"
           else
-            echo "iOS 18.0 already available"
+            echo "iOS 18.0 already exists or 18.2 not found, listing runtimes:"
+            ls "$RUNTIMES_PATH" || true
           fi
 
       - name: Set up Flutter
