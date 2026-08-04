@@ -19,12 +19,18 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  // Background FCM handler only works on mobile, not web
+  if (!kIsWeb) {
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  }
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
   await FirebaseService().seedDatabase();
-  await NotificationService().init();
+  if (!kIsWeb) {
+    await NotificationService().init();
+  }
+
 
   NotificationService().onNotificationTap = (payload) {
     final nav = appNavigatorKey.currentState;
