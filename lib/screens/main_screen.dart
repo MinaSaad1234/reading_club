@@ -444,8 +444,10 @@ class RoadmapTab extends StatelessWidget {
   Widget _buildChapterNode(BuildContext context, int chapterNum, int currentChapter, bool isCompleted, void Function(int) onChapterTap, {bool meetingUnlocked = true}) {
     bool isDone = chapterNum < currentChapter;
     bool isCurrent = chapterNum == currentChapter;
-    // Date-locked: its Saturday hasn't arrived yet AND it hasn't been passed sequentially
-    bool isDateLocked = !ChapterSchedule.isOpen(chapterNum) && chapterNum > currentChapter;
+    // Date-locked: its Saturday hasn't arrived yet and it hasn't been passed sequentially.
+    // Applies to the current chapter too, so a chapter can't open early even
+    // if the previous one was finished ahead of schedule.
+    bool isDateLocked = !ChapterSchedule.isOpen(chapterNum) && !isDone;
     // Sequential lock: user hasn't completed the previous chapter yet
     bool isSequentialLocked = chapterNum > currentChapter;
     // Meeting gate: the chapter right after each meeting requires attendance
