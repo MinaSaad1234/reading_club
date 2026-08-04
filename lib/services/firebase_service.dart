@@ -127,7 +127,7 @@ class FirebaseService {
   }
 
   Stream<Map<String, dynamic>?> userStream(String userId) {
-    return _db.collection('users').doc(userId).snapshots().map((doc) => doc.data());
+    return _db.collection('users').doc(userId).snapshots().map((doc) => doc.exists ? doc.data() : <String, dynamic>{});
   }
 
   Stream<List<Map<String, dynamic>>> exercisesStream(String userId) {
