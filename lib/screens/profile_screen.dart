@@ -566,7 +566,7 @@ class _RankingTabState extends State<RankingTab> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       child: Row(
                         children: [
-                          SizedBox(width: 28, child: Text('#${u['rank']}', style: TextStyle(color: isMe ? kTeal : kMuted, fontSize: 11, fontWeight: FontWeight.w900))),
+                          SizedBox(width: 34, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('#${u['rank']}', style: TextStyle(color: isMe ? kTeal : kMuted, fontSize: 11, fontWeight: FontWeight.w900)))),
                           const SizedBox(width: 12),
                           Container(
                             width: 36, height: 36,

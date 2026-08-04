@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:google_fonts/google_fonts.dart';
@@ -27,7 +28,9 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
-  await FirebaseService().seedDatabase();
+  // Run in the background so it never blocks startup/rendering.
+  // Fire-and-forget: errors are caught inside seedDatabase().
+  unawaited(FirebaseService().seedDatabase());
   if (!kIsWeb) {
     await NotificationService().init();
   }
