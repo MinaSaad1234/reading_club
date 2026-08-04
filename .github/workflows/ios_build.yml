@@ -16,15 +16,13 @@ jobs:
       - name: Select Xcode 15.4
         run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
 
-      # ── Cache Flutter SDK ──────────────────────────────────────────────
-      - name: Set up Flutter (with cache)
+      - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.3'
           channel: 'stable'
-          cache: true   # caches the Flutter SDK between runs
+          cache: true
 
-      # ── Cache pub packages ─────────────────────────────────────────────
       - name: Cache pub packages
         uses: actions/cache@v4
         with:
@@ -32,10 +30,9 @@ jobs:
           key: pub-${{ hashFiles('pubspec.lock') }}
           restore-keys: pub-
 
-      - name: Install Flutter dependencies
+      - name: Flutter pub get
         run: flutter pub get
 
-      # ── Cache CocoaPods (the big one — Firebase pods are ~1 GB) ────────
       - name: Cache CocoaPods
         uses: actions/cache@v4
         id: pods-cache
@@ -55,14 +52,24 @@ jobs:
         env:
           LANG: en_US.UTF-8
 
-      # ── Build ──────────────────────────────────────────────────────────
-      - name: Build iOS (no code signing)
-        run: flutter build ios --release --no-codesign
+      # Disable code signing entirely at the Xcode project level
+      - name: Disable code signing in Xcode project
+        run: |
+          cd ios
+          # Patch project.pbxproj to disable signing
+          sed -i '' 's/DEVELOPMENT_TEAM = [^;]*;/DEVELOPMENT_TEAM = "";/g' Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual;/g' Runner.xcodeproj/project.pbxproj
+          # Set deployment target just to be safe
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*/IPHONEOS_DEPLOYMENT_TARGET = 15.0/g' Runner.xcodeproj/project.pbxproj
+
+      - name: Build iOS with xcodebuild (fully unsigned)
+        run: |
+          flutter build ios --release --no-codesign \
+            --build-name=1.0.0 --build-number=1
         env:
           LANG: en_US.UTF-8
 
-      # ── Package ────────────────────────────────────────────────────────
-      - name: Package as IPA (unsigned)
+      - name: Package IPA (unsigned)
         run: |
           mkdir -p build/ios/iphoneos/Payload
           cp -r build/ios/iphoneos/Runner.app build/ios/iphoneos/Payload/
